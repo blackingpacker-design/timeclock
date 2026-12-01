@@ -10,11 +10,13 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* Layout: one narrow column for staff on phones; the manager area widens into a table workspace */
+/* สีบริษัท: ขาว–ดำ (สีเขียว/เหลือง/แดงใช้เฉพาะบอกสถานะ เช่น ปกติ/เตือน/สาย) */
 :root{
-  --bg:#EEF2F0; --surface:#FFFFFF; --surface-2:#F6F8F7; --ink:#15212A; --muted:#58676E; --line:#D6DFDB;
-  --brand:#0C6652; --brand-ink:#FFFFFF; --brand-soft:#DDEEE8;
-  --kraft:#9C6A30; --kraft-soft:#F4E9DA;
-  --ok:#1B7A43; --ok-soft:#DFF2E6; --warn:#8F5600; --warn-soft:#FAEDD5; --bad:#B3261E; --bad-soft:#FBE3E0;
+  --bg:#F3F3F3; --surface:#FFFFFF; --surface-2:#F7F7F7; --ink:#111111; --muted:#5C5C5C; --line:#DADADA;
+  --brand:#111111; --brand-ink:#FFFFFF; --brand-soft:#EBEBEB;
+  --kraft:#4A4A4A; --kraft-soft:#F0F0F0;
+  --top:#000000; --top-ink:#FFFFFF;
+  --ok:#1E6B3E; --ok-soft:#E3F1E8; --warn:#7A5200; --warn-soft:#F7EEDB; --bad:#A3231B; --bad-soft:#F8E4E2;
   --font:'IBM Plex Sans Thai','Noto Sans Thai',Tahoma,sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
   --r:12px;
@@ -22,10 +24,11 @@
 }
 @media (prefers-color-scheme: dark){
   :root{
-    --bg:#0E1517; --surface:#162024; --surface-2:#1B272B; --ink:#E4ECE9; --muted:#9BABA6; --line:#2A393D;
-    --brand:#3DB393; --brand-ink:#04221A; --brand-soft:#173A31;
-    --kraft:#D9A762; --kraft-soft:#3A2D1C;
-    --ok:#52C584; --ok-soft:#173826; --warn:#E6AA4E; --warn-soft:#3B2E16; --bad:#F2776A; --bad-soft:#41201D;
+    --bg:#0A0A0A; --surface:#161616; --surface-2:#1E1E1E; --ink:#F2F2F2; --muted:#A3A3A3; --line:#303030;
+    --brand:#F2F2F2; --brand-ink:#111111; --brand-soft:#2A2A2A;
+    --kraft:#BDBDBD; --kraft-soft:#262626;
+    --top:#000000; --top-ink:#FFFFFF;
+    --ok:#5FC58A; --ok-soft:#16301F; --warn:#E3B25C; --warn-soft:#352A14; --bad:#F07C70; --bad-soft:#3C1D1A;
     color-scheme:dark;
   }
 }
@@ -43,8 +46,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 .wrap.wide{max-width:1180px}
 
 /* header */
-.top{background:var(--brand);color:var(--brand-ink);padding-top:env(safe-area-inset-top,0px)}
-.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:14px;flex-wrap:wrap}
+.top{background:var(--top);color:var(--top-ink);padding-top:env(safe-area-inset-top,0px)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:12px;flex-wrap:wrap}
+.brand-box{display:flex;align-items:center;gap:12px;min-width:0}
+.logo{width:46px;height:64px;object-fit:contain;background:#fff;border-radius:8px;padding:3px;flex:none}
 .brand{display:flex;flex-direction:column;min-width:0}
 .brand small{opacity:.8;font-size:.78rem;letter-spacing:.04em}
 .brand strong{font-size:1.05rem;font-weight:600}
@@ -75,7 +80,7 @@ input[type=checkbox]{width:auto;min-height:0}
 .btn.danger{background:var(--bad);color:#fff}
 .btn.small{min-height:34px;padding:5px 11px;font-size:.85rem}
 .btn.big{min-height:76px;font-size:1.5rem;width:100%;letter-spacing:.02em}
-.btn.big.out{background:var(--kraft);color:#fff}
+.btn.big.out{background:var(--surface);color:var(--ink);border:2px solid var(--ink)}
 .btn.wide{width:100%}
 .muted{color:var(--muted)}
 .small{font-size:.85rem}
@@ -147,13 +152,26 @@ tfoot td{font-weight:600;background:var(--surface-2)}
 #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:80;max-width:calc(100% - 32px);font-weight:500}
 #toast.bad{background:var(--bad);color:#fff}
 .loading{opacity:.6;pointer-events:none}
+.slip-preview{background:#fff;border-radius:var(--r);padding:8px;overflow-x:auto;color:#111}
+
+/* พิมพ์สลิป: แสดงเฉพาะสลิป หนึ่งใบต่อหน้า */
+#print-area{display:none}
+@media print{
+  body{background:#fff}
+  body > *:not(#print-area){display:none!important}
+  #print-area{display:block}
+  .slip-page{break-after:page;page-break-after:always}
+  .slip-page:last-child{break-after:auto;page-break-after:auto}
+  @page{size:A4;margin:12mm}
+}
 @media (prefers-reduced-motion: no-preference){.card,.person{transition:border-color .15s}}
 </style>
 </head>
 <body>
 <header class="top">
   <div class="wrap wide">
-    <div class="brand"><small>ระบบลงเวลาเข้า–ออกงาน</small><strong id="company-name">บริษัท ภวัตรแพ็ค จำกัด</strong></div>
+    <div class="brand-box"><img class="logo" id="top-logo" alt="โลโก้บริษัท" src="data:image/jpeg;base64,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">
+      <div class="brand"><small>ระบบลงเวลาเข้า–ออกงาน</small><strong id="company-name">บริษัท ภวัตรแพ็ค จำกัด</strong></div></div>
     <div class="clock" aria-live="off"><div class="t num" id="clock-t">--:--:--</div><div class="d" id="clock-d">เวลาประเทศไทย</div></div>
   </div>
 </header>
@@ -229,6 +247,7 @@ tfoot td{font-weight:600;background:var(--surface-2)}
           <button data-sub="today">วันนี้</button>
           <button data-sub="att">รายงานเวลา</button>
           <button data-sub="pay">ค่าแรง &amp; OT</button>
+          <button data-sub="slip">สลิปเงินเดือน</button>
           <button data-sub="leave">การลา</button>
           <button data-sub="emp">พนักงาน</button>
           <button data-sub="company">บริษัท &amp; ตั้งค่า</button>
@@ -247,12 +266,13 @@ tfoot td{font-weight:600;background:var(--surface-2)}
 <div id="modal" class="overlay" hidden><div class="sheet" role="dialog" aria-modal="true"><header><h2 id="modal-title"></h2><button class="x" id="modal-x" aria-label="ปิด">✕</button></header><div class="body" id="modal-body"></div></div></div>
 <div id="confirm" class="overlay" hidden><div class="sheet narrow" role="alertdialog" aria-modal="true"><div class="body"><p id="confirm-msg" style="margin:0"></p><div id="confirm-extra"></div><div class="row"><button class="btn ghost" id="confirm-no">ยกเลิก</button><button class="btn danger" id="confirm-yes">ยืนยัน</button></div></div></div></div>
 <div id="toast" hidden></div>
+<div id="print-area"></div>
 
 <script>
 /* =================================================================
    ยูทิลิตี้
    ================================================================= */
-const S = { settings:{}, employees:[], leaveTypes:[], offset:0, pos:null, photo:null, ck:null, me:null, A:null, sub:'today' };
+const S = { settings:{}, employees:[], locations:[], leaveTypes:[], offset:0, pos:null, photo:null, ck:null, me:null, A:null, sub:'today' };
 const $ = (s, el=document) => el.querySelector(s);
 const $$ = (s, el=document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -420,14 +440,17 @@ function quotaFor(emp, t, ds){
 }
 
 /* คำนวณค่าแรงของเดือน */
-function payroll(emp, ym, D, c){
-  const from = ym + '-01', to = monthEnd(ym), today = todayStr();
-  const L = ledger(emp, ym.slice(0,4), D, c);
+function payroll(emp, ym, D, c){ return payrollRange(emp, ym + '-01', monthEnd(ym), D, c, 'monthly'); }
+
+/* คำนวณค่าแรงของช่วงวันที่ (รอบจ่าย: monthly = รายเดือน, half = ทุก 15 วัน, weekly = รายสัปดาห์) */
+function payrollRange(emp, from, to, D, c, cycle = 'monthly'){
+  const today = todayStr(), Ls = {};
   const monthly = emp.payType === 'monthly';
   const rate = num(emp.payRate);
   const dailyRate = monthly ? rate / c.divisor : rate;
   const hourly = c.normalMin > 0 ? dailyRate / (c.normalMin/60) : 0;
-  const P = { emp, ym, monthly, rate, dailyRate, hourly, employedDays:0, daysInMonth:Number(to.slice(8)),
+  const periodDays = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+  const P = { emp, from, to, cycle, ym: from.slice(0,7), monthly, rate, dailyRate, hourly, employedDays:0, periodDays, daysInMonth:periodDays,
     present:0, paidLeave:0, unpaidLeave:0, absent:0, paidHolidays:0, lateMin:0, earlyMin:0, otMin:0,
     holRegMin:0, holOtMin:0, missingOut:0, leaveByType:{}, days:[], upTo: to < today ? to : today, bonus:0, bonusItems:[] };
   for (let ds = from; ds <= to; ds = addDays(ds,1)){
@@ -437,6 +460,7 @@ function payroll(emp, ym, D, c){
     if (ds > today) continue;
     const recs = (D.att[emp.id] && D.att[emp.id][ds]) || [];
     const d = dayCalc(recs, ds, c, D.hol);
+    const y = ds.slice(0,4), L = Ls[y] ||= ledger(emp, y, D, c);
     const lv = L.byDate[ds];
     const day = { ds, d, lv, status:'' };
     if (lv){
@@ -461,7 +485,9 @@ function payroll(emp, ym, D, c){
     .forEach(n => { P.bonus += num(n.amount); P.bonusItems.push(n); });
 
   if (monthly){
-    P.base = P.employedDays >= P.daysInMonth ? rate : dailyRate * P.employedDays;
+    // เงินเดือนเต็มรอบ: รายเดือน = เงินเดือน, ทุก 15 วัน = ครึ่งหนึ่ง, รายสัปดาห์ = ค่าแรงรายวัน × จำนวนวัน
+    const full = cycle === 'half' ? rate / 2 : cycle === 'weekly' ? dailyRate * periodDays : rate;
+    P.base = P.employedDays >= periodDays ? full : dailyRate * P.employedDays;
     P.deductDays = P.absent + P.unpaidLeave;
     P.deduct = P.deductDays * dailyRate;
   } else {
@@ -483,6 +509,7 @@ function applyPublic(data){
   S.settings = data.settings || {};
   S.leaveTypes = parseLeaveTypes(S.settings);
   S.employees = data.employees || S.employees;
+  if (data.locations) S.locations = data.locations;
   if (data.serverTime) S.offset = data.serverTime - Date.now();
   $('#company-name').textContent = S.settings.companyName || 'บริษัท ภวัตรแพ็ค จำกัด';
   const opts = '<option value="">— เลือกชื่อของคุณ —</option>' + S.employees.map(e =>
@@ -553,21 +580,31 @@ function locate(){
   }, { enableHighAccuracy:true, timeout:20000, maximumAge:0 });
 }
 function renderLoc(){
-  const box = $('#ck-loc'), s = S.settings, p = S.pos;
+  const box = $('#ck-loc'), p = S.pos;
   if (!p) return;
-  const oLat = parseFloat(s.officeLat), oLng = parseFloat(s.officeLng), radius = num(s.radiusM,200);
+  const ids = (S.ck && S.ck.locationIds) || [];
+  const allowed = S.locations.filter(l => ids.includes(l.id));
+  // ใช้กฎเดียวกับเซิร์ฟเวอร์: สาขาที่อยู่ในรัศมีและใกล้สุด ถ้าไม่มีใช้สาขาที่ใกล้สุด
+  let best = null;
+  for (const l of allowed){
+    const d = distanceM(p.lat, p.lng, l.lat, l.lng), ok = d <= l.radiusM;
+    if (!best || (ok && !best.ok) || (ok === best.ok && d < best.d)) best = { l, d, ok };
+  }
   let status = '';
-  if (!isNaN(oLat) && !isNaN(oLng)){
-    const d = distanceM(p.lat, p.lng, oLat, oLng);
-    const ok = d <= radius;
-    S.pos.dist = d; S.pos.ok = ok;
-    status = ok ? `<span class="chip ok">อยู่ในพื้นที่ · ห่าง ${d} ม.</span>`
-                : `<span class="chip bad">อยู่นอกพื้นที่ · ห่าง ${d.toLocaleString('th-TH')} ม. (ไม่เกิน ${radius} ม.)</span>`;
+  S.pos.ok = undefined;
+  if (best){
+    S.pos.dist = best.d; S.pos.ok = best.ok;
+    status = best.ok ? `<span class="chip ok">อยู่ในพื้นที่ · ${esc(best.l.name)} · ห่าง ${best.d} ม.</span>`
+                     : `<span class="chip bad">อยู่นอกพื้นที่ · ใกล้สุดคือ ${esc(best.l.name)} ห่าง ${best.d.toLocaleString('th-TH')} ม. (ไม่เกิน ${best.l.radiusM} ม.)</span>`;
+  } else if (S.locations.length){
+    S.pos.ok = false;
+    status = '<span class="chip bad">ยังไม่ได้กำหนดสาขาที่คุณลงเวลาได้ ติดต่อผู้จัดการ</span>';
   } else status = '<span class="chip warn">ผู้จัดการยังไม่ได้ตั้งจุดลงเวลา</span>';
+  const links = allowed.map(l => `<a href="${mapsLink(l.lat, l.lng)}" target="_blank" rel="noopener">${esc(l.name)}</a>`).join(' · ');
   box.innerHTML = `<div class="row" style="align-items:center;gap:8px">${status}</div>
     <div class="small muted">พิกัด ${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} · แม่นยำ ±${Math.round(p.acc)} ม.</div>
-    <div class="small"><a href="${mapsLink(p.lat.toFixed(6), p.lng.toFixed(6))}" target="_blank" rel="noopener">ดูตำแหน่งของฉันบน Google Maps</a>
-    ${!isNaN(oLat) ? ` · <a href="${mapsLink(oLat,oLng)}" target="_blank" rel="noopener">จุดลงเวลา: ${esc(s.officeName||'สำนักงาน')}</a>` : ''}</div>`;
+    <div class="small"><a href="${mapsLink(p.lat.toFixed(6), p.lng.toFixed(6))}" target="_blank" rel="noopener">ดูตำแหน่งของฉันบน Google Maps</a></div>
+    ${links ? `<div class="small muted">สาขาที่ลงเวลาได้: ${links}</div>` : ''}`;
 }
 
 // ย่อรูปและพิมพ์ชื่อกับเวลาลงบนรูป (ใช้ได้ทั้งไฟล์รูปและภาพจากกล้องสด)
@@ -705,7 +742,7 @@ function showClockResult(rec, st){
     <div class="result-time">${rec.time}</div>
     <div class="small muted">${thDate(rec.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
     ${msg}
-    ${rec.mapsUrl ? `<div class="small">ตำแหน่ง: <a href="${esc(rec.mapsUrl)}" target="_blank" rel="noopener">Google Maps</a>${rec.distanceM !== '' ? ' · ห่างจุดลงเวลา ' + esc(rec.distanceM) + ' ม.' : ''}</div>` : ''}
+    ${rec.mapsUrl ? `<div class="small">ตำแหน่ง: <a href="${esc(rec.mapsUrl)}" target="_blank" rel="noopener">Google Maps</a>${rec.locationName ? ' · ' + esc(rec.locationName) : ''}${rec.distanceM !== '' ? ' · ห่าง ' + esc(rec.distanceM) + ' ม.' : ''}</div>` : ''}
     <button class="btn ghost" onclick="this.parentElement.hidden=true">เสร็จสิ้น</button>`;
   box.hidden = false;
   toast('บันทึกเวลาเรียบร้อย');
@@ -819,6 +856,7 @@ $$('#adm-nav button').forEach(b => b.onclick = () => { S.sub = b.dataset.sub; re
 
 function applyAdminRaw(raw){
   applyPublic({ settings:raw.settings, serverTime:raw.serverTime,
+    locations: (raw.locations||[]).map(l => ({ id:l.id, name:l.name, lat:num(l.lat, NaN), lng:num(l.lng, NaN), radiusM:num(l.radiusM, 200) })).filter(l => !isNaN(l.lat) && !isNaN(l.lng)),
     employees: raw.employees.filter(e => e.status === 'active').map(e => ({ id:e.id, code:e.code, name:e.firstName+' '+e.lastName, nickname:e.nickname, position:e.position })) });
 }
 async function reloadAdmin(){
@@ -834,7 +872,7 @@ const empOptions = (sel, all=false) => (all ? S.A.raw.employees : activeEmps()).
 function renderAdmin(){
   $$('#adm-nav button').forEach(b => b.setAttribute('aria-current', String(b.dataset.sub === S.sub)));
   const body = $('#adm-body');
-  ({ today:admToday, att:admAtt, pay:admPay, leave:admLeave, emp:admEmp, company:admCompany, hol:admHol })[S.sub](body);
+  ({ today:admToday, att:admAtt, pay:admPay, slip:admSlip, leave:admLeave, emp:admEmp, company:admCompany, hol:admHol })[S.sub](body);
 }
 
 /* ---------- วันนี้ ---------- */
@@ -854,7 +892,7 @@ function admToday(body){
       const firstRec = recs.find(r => r.type === 'in');
       sub = `เข้า ${hhmm(d.firstIn)}${d.lastOut != null && last.type === 'out' ? ' · ออก ' + hhmm(d.lastOut) : ''}`;
       const flags = recs.filter(r => r.inRange === 'false').length ? ' <span class="chip warn">นอกพื้นที่</span>' : '';
-      sub += flags;
+      sub += (firstRec && firstRec.locationName ? ` <span class="chip">${esc(firstRec.locationName)}</span>` : '') + flags;
       if (firstRec) sub += `<div class="row" style="gap:6px">${firstRec.photoId ? `<button class="btn ghost small" data-photo="${esc(firstRec.photoId)}" data-cap="${esc(fullName(e))} เข้า ${esc(firstRec.time)}">ดูรูป</button>` : ''}${firstRec.mapsUrl ? `<a class="btn ghost small" style="text-decoration:none;display:inline-flex;align-items:center" href="${esc(firstRec.mapsUrl)}" target="_blank" rel="noopener">แผนที่</a>` : ''}</div>`;
     } else if (lv){ chip = `<span class="chip brand">${esc(lv.name)}</span>`; counts.leave++; }
     else if (!d.workDay){ chip = `<span class="chip">${d.holName ? esc(d.holName) : 'วันหยุด'}</span>`; }
@@ -873,7 +911,7 @@ function admToday(body){
       <div class="stat"><b>${counts.leave}</b><span>ลา</span></div>
       <div class="stat"><b style="color:var(--warn)">${pending}</b><span>ใบลารออนุมัติ</span></div>
     </div>
-    ${!S.settings.officeLat ? '<div class="notice warn">ยังไม่ได้ตั้งจุดลงเวลา (พิกัด Google Maps) ไปที่ “บริษัท &amp; ตั้งค่า”</div>' : ''}
+    ${!S.locations.length ? '<div class="notice warn">ยังไม่ได้ตั้งจุดลงเวลา/สาขา (พิกัด Google Maps) ไปที่ “บริษัท &amp; ตั้งค่า”</div>' : ''}
     <div class="board">${cards || '<p class="muted">ยังไม่มีพนักงาน</p>'}</div>`;
   wirePhotos(body);
 }
@@ -890,7 +928,7 @@ function admAtt(body){
   const F = S.A.filters.att ||= { from: todayStr().slice(0,7) + '-01', to: todayStr(), emp:'' };
   const D = S.A.D, c = cfg(), today = todayStr();
   const emps = F.emp ? S.A.raw.employees.filter(e => e.id === F.emp) : S.A.raw.employees.filter(e => e.status === 'active' || Object.keys(D.att[e.id]||{}).some(ds => ds >= F.from && ds <= F.to));
-  const rows = [], csv = [['รหัส','ชื่อ-นามสกุล','วันที่','วัน','เวลาเข้า','เวลาออก','ชั่วโมงทำงาน','สาย (นาที)','ออกก่อน (นาที)','OT (ชม.)','สถานะ','หมายเหตุ']];
+  const rows = [], csv = [['รหัส','ชื่อ-นามสกุล','วันที่','วัน','เวลาเข้า','เวลาออก','ชั่วโมงทำงาน','สาย (นาที)','ออกก่อน (นาที)','OT (ชม.)','สถานะ','สาขา','หมายเหตุ']];
   let tot = { worked:0, late:0, ot:0 };
   for (const e of emps){
     const L = {};
@@ -911,7 +949,7 @@ function admAtt(body){
       if (recs.some(r => r.source !== 'app')) st += ' <span class="chip">แก้ไข</span>';
       tot.worked += d.workedMin; tot.late += d.lateMin; tot.ot += d.otMin;
       rows.push(`<tr class="click" data-day="${esc(e.id)}|${ds}"><td>${esc(e.code)}</td><td>${esc(fullName(e))}</td><td>${DOW[dowOf(ds)]} ${thDate(ds)}</td><td class="num">${hhmm(d.firstIn)}</td><td class="num">${hhmm(d.lastOut)}</td><td class="r num">${d.workedMin ? hrs(d.workedMin) : '–'}</td><td class="r num">${d.lateMin || '–'}</td><td class="r num">${d.otMin ? hrs(d.otMin) : '–'}</td><td>${st}</td></tr>`);
-      csv.push([e.code, fullName(e), ds, DOW_FULL[dowOf(ds)], d.firstIn != null ? hhmm(d.firstIn) : '', d.lastOut != null ? hhmm(d.lastOut) : '', d.workedMin ? (d.workedMin/60).toFixed(2) : '0', d.lateMin, d.earlyMin, (d.otMin/60).toFixed(2), stText, recs.map(r => r.note).filter(Boolean).join(' | ')]);
+      csv.push([e.code, fullName(e), ds, DOW_FULL[dowOf(ds)], d.firstIn != null ? hhmm(d.firstIn) : '', d.lastOut != null ? hhmm(d.lastOut) : '', d.workedMin ? (d.workedMin/60).toFixed(2) : '0', d.lateMin, d.earlyMin, (d.otMin/60).toFixed(2), stText, [...new Set(recs.map(r => r.locationName).filter(Boolean))].join(', '), recs.map(r => r.note).filter(Boolean).join(' | ')]);
     }
   }
   body.innerHTML = `
@@ -943,7 +981,7 @@ function openDay(empId, ds){
         ${r.source !== 'app' ? '<span class="chip">' + (r.source === 'manual' ? 'เพิ่มโดยผู้จัดการ' : 'แก้ไขแล้ว') + '</span>' : ''}</div>
         <div style="flex:0 0 auto;display:flex;gap:6px">${r.photoId ? `<button class="btn ghost small" data-photo="${esc(r.photoId)}" data-cap="${esc(fullName(e))} ${esc(r.time)}">รูป</button>` : ''}
         <button class="btn ghost small" data-edit="${esc(r.id)}">แก้ไข</button><button class="btn ghost small" data-del="${esc(r.id)}">ลบ</button></div></div>
-      <div class="small muted">${r.mapsUrl ? `<a href="${esc(r.mapsUrl)}" target="_blank" rel="noopener">Google Maps</a> · ห่างจุดลงเวลา ${esc(r.distanceM || '?')} ม. ±${esc(r.accuracy || '?')} ม. ${r.inRange === 'false' ? '<span class="chip warn">นอกพื้นที่</span>' : ''}` : 'ไม่มีพิกัด'}</div>
+      <div class="small muted">${r.mapsUrl ? `<a href="${esc(r.mapsUrl)}" target="_blank" rel="noopener">Google Maps</a> · ${r.locationName ? esc(r.locationName) + ' · ' : ''}ห่างจุดลงเวลา ${esc(r.distanceM || '?')} ม. ±${esc(r.accuracy || '?')} ม. ${r.inRange === 'false' ? '<span class="chip warn">นอกพื้นที่</span>' : ''}` : 'ไม่มีพิกัด'}</div>
       ${r.note ? `<div class="small">${esc(r.note)}</div>` : ''}
     </div>`).join('');
   const m = openModal(`${fullName(e)} · ${thDate(ds,{weekday:'short',day:'numeric',month:'short',year:'numeric'})}`,
@@ -1029,6 +1067,226 @@ function openPayDetail(p){
     <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>สถานะ</th><th>เวลา</th><th class="r">สาย</th><th class="r">OT</th></tr></thead><tbody>${days}</tbody></table></div>`);
 }
 
+/* ---------- สลิปเงินเดือน ---------- */
+const CYCLE = { monthly:'รายเดือน', half:'ทุก 15 วัน', weekly:'รายสัปดาห์ (7 วัน)' };
+const LOGO = () => $('#top-logo').src;
+const maskAcct = s => { const d = String(s || '').replace(/\D/g, ''); return d.length > 4 ? 'xxx-x-x' + d.slice(-4) : d; };
+const mondayOf = ds => addDays(ds, -((dowOf(ds) + 6) % 7));
+function periodOf(F){
+  if (F.cycle === 'weekly') return { from:F.weekStart, to:addDays(F.weekStart, 6) };
+  if (F.cycle === 'half') return F.half === '1' ? { from:F.month + '-01', to:F.month + '-15' } : { from:F.month + '-16', to:monthEnd(F.month) };
+  return { from:F.month + '-01', to:monthEnd(F.month) };
+}
+function periodText(from, to){
+  if (from.slice(0,7) === to.slice(0,7)) return `${Number(from.slice(8))}–${thDate(to,{day:'numeric',month:'long',year:'numeric'})}`;
+  return `${thDate(from,{day:'numeric',month:'short',year:'numeric'})} – ${thDate(to,{day:'numeric',month:'short',year:'numeric'})}`;
+}
+/* จำนวนเงินเป็นตัวอักษรไทย เช่น 4,125.71 = สี่พันหนึ่งร้อยยี่สิบห้าบาทเจ็ดสิบเอ็ดสตางค์ */
+function bahtText(n){
+  n = Math.round((n || 0) * 100) / 100;
+  if (n < 0) return 'ลบ' + bahtText(-n);
+  const dg = ['ศูนย์','หนึ่ง','สอง','สาม','สี่','ห้า','หก','เจ็ด','แปด','เก้า'], ps = ['','สิบ','ร้อย','พัน','หมื่น','แสน'];
+  const read = s => {
+    s = s.replace(/^0+/, '');
+    if (!s) return '';
+    if (s.length > 6) return read(s.slice(0, -6)) + 'ล้าน' + read(s.slice(-6));
+    let out = '';
+    for (let i = 0; i < s.length; i++){
+      const d = +s[i], p = s.length - i - 1;
+      if (!d) continue;
+      if (p === 1) out += d === 1 ? 'สิบ' : d === 2 ? 'ยี่สิบ' : dg[d] + 'สิบ';
+      else if (p === 0 && d === 1 && s.length > 1) out += 'เอ็ด';
+      else out += dg[d] + ps[p];
+    }
+    return out;
+  };
+  const [b, st] = n.toFixed(2).split('.');
+  const bt = read(b), stt = read(st);
+  if (!bt && !stt) return 'ศูนย์บาทถ้วน';
+  return (bt ? bt + 'บาท' : '') + (stt ? stt + 'สตางค์' : 'ถ้วน');
+}
+/* ประกันสังคมที่แนะนำ: % ของค่าจ้าง (ไม่รวมเงินรางวัล) ภายในเพดาน ปรับตามสัดส่วนของรอบจ่าย */
+function ssoSuggest(P){
+  if (P.emp.sso !== 'true') return 0;
+  const s = S.settings, f = P.cycle === 'half' ? 0.5 : P.cycle === 'weekly' ? P.periodDays / 30 : 1;
+  const wage = P.gross - P.bonus;
+  if (wage <= 0) return 0;
+  const base = Math.min(Math.max(wage, num(s.ssoWageMin, 1650) * f), num(s.ssoWageCap, 17500) * f);
+  return Math.round(base * num(s.ssoRate, 5) / 100);
+}
+const findSlip = (empId, per) => (S.A.raw.payslips || []).find(p => p.empId === empId && p.periodStart === per.from && p.periodEnd === per.to);
+function slipAdj(P, saved){
+  if (saved){ try { const a = JSON.parse(saved.data || '{}'); if (a && typeof a === 'object') return { payDate:todayStr(), ...a }; } catch(e){} }
+  return { sso:ssoSuggest(P), tax:0, otherIncome:0, otherIncomeLabel:'', otherDeduct:0, otherDeductLabel:'', payDate:todayStr(), note:'' };
+}
+function slipCalc(P, adj){
+  const c = cfg(), earn = [], ded = [];
+  if (P.monthly){
+    const part = P.employedDays < P.periodDays ? ` (ทำงาน ${P.employedDays}/${P.periodDays} วัน)` : '';
+    earn.push([`เงินเดือน${P.cycle === 'half' ? ' (ครึ่งเดือน)' : P.cycle === 'weekly' ? ` (${P.periodDays} วัน)` : ''}${part}`, P.base]);
+    if (P.deduct) ded.push([`ขาดงาน/ลาไม่ได้ค่าจ้าง ${P.deductDays} วัน`, P.deduct]);
+  } else {
+    earn.push([`ค่าแรง ${P.present + P.paidLeave + P.paidHolidays} วัน × ${money(P.dailyRate)}`, P.base]);
+  }
+  if (P.otPay) earn.push([`ค่าล่วงเวลา (OT) ${hrs(P.otMin)} ชม. × ${c.otRate}`, P.otPay]);
+  if (P.holPay) earn.push([`ค่าทำงานวันหยุด ${hrs(P.holRegMin)} ชม.`, P.holPay]);
+  if (P.holOtPay) earn.push([`OT วันหยุด ${hrs(P.holOtMin)} ชม. × ${c.holOt}`, P.holOtPay]);
+  P.bonusItems.forEach(n => earn.push(['เงินรางวัล: ' + n.title, num(n.amount)]));
+  if (num(adj.otherIncome)) earn.push([adj.otherIncomeLabel || 'รายได้อื่น', num(adj.otherIncome)]);
+  if (P.lateDeduct) ded.push([`หักมาสาย ${P.lateMin} นาที`, P.lateDeduct]);
+  if (num(adj.sso)) ded.push([`ประกันสังคม ${num(S.settings.ssoRate, 5)}%`, num(adj.sso)]);
+  if (num(adj.tax)) ded.push(['ภาษีเงินได้หัก ณ ที่จ่าย', num(adj.tax)]);
+  if (num(adj.otherDeduct)) ded.push([adj.otherDeductLabel || 'รายการหักอื่น', num(adj.otherDeduct)]);
+  const earnings = earn.reduce((s, x) => s + x[1], 0), deductions = ded.reduce((s, x) => s + x[1], 0);
+  return { earn, ded, earnings, deductions, net: earnings - deductions };
+}
+/* สลิปเป็น HTML แบบ inline style ใช้ได้ทั้งหน้าจอ งานพิมพ์ และอีเมล */
+function slipHtml(P, adj, logoSrc){
+  const s = S.settings, e = P.emp, t = slipCalc(P, adj);
+  const td = 'padding:6px 8px;border-bottom:1px solid #e3e3e3;vertical-align:top';
+  const list = (rows, empty) => `<table style="width:100%;border-collapse:collapse;font-size:13px">${rows.map(([k, v]) =>
+    `<tr><td style="${td}">${esc(k)}</td><td style="${td};text-align:right;white-space:nowrap">${money(v)}</td></tr>`).join('') ||
+    `<tr><td style="${td};color:#777">${empty}</td><td style="${td}"></td></tr>`}</table>`;
+  const info = (k, v) => `<tr><td style="padding:3px 0;color:#555;white-space:nowrap;padding-right:12px">${k}</td><td style="padding:3px 0">${v}</td></tr>`;
+  const leaves = Object.entries(P.leaveByType).map(([k, v]) => esc(k) + ' ' + v + ' วัน').join(', ');
+  return `<div style="font-family:'IBM Plex Sans Thai','Noto Sans Thai',Tahoma,sans-serif;color:#111;background:#fff;max-width:760px;min-width:600px;margin:0 auto;border:1.5px solid #111;padding:20px;box-sizing:border-box">
+  <table style="width:100%;border-collapse:collapse"><tr>
+    <td style="width:64px;vertical-align:top"><img src="${logoSrc}" alt="" width="56" height="78" style="display:block;width:56px;height:78px"></td>
+    <td style="vertical-align:top;padding-left:12px;font-size:12px;line-height:1.5">
+      <div style="font-size:17px;font-weight:700">${esc(s.companyName || 'บริษัท ภวัตรแพ็ค จำกัด')}</div>
+      ${s.companyAddress ? `<div>${esc(s.companyAddress)}</div>` : ''}
+      <div style="color:#555">${[s.companyTaxId ? 'เลขประจำตัวผู้เสียภาษี ' + esc(s.companyTaxId) : '', s.companyPhone ? 'โทร ' + esc(s.companyPhone) : ''].filter(Boolean).join(' · ')}</div></td>
+    <td style="vertical-align:top;text-align:right;white-space:nowrap">
+      <div style="display:inline-block;background:#111;color:#fff;padding:6px 12px;font-weight:700;font-size:15px">สลิปเงินเดือน</div>
+      <div style="font-size:11px;letter-spacing:.12em;color:#555;margin-top:2px">PAY SLIP</div></td></tr></table>
+  <table style="width:100%;border-collapse:collapse;margin-top:14px;font-size:13px;border-top:1px solid #111;border-bottom:1px solid #111"><tr>
+    <td style="width:55%;vertical-align:top;padding:8px 0"><table style="border-collapse:collapse">
+      ${info('ชื่อ-นามสกุล', `<b>${esc(fullName(e))}</b>`)}${info('รหัสพนักงาน', esc(e.code))}${info('ตำแหน่ง', esc(e.position || '–'))}
+      ${info('ค่าจ้าง', `${money(P.rate)} บาท/${P.monthly ? 'เดือน' : 'วัน'}`)}</table></td>
+    <td style="vertical-align:top;padding:8px 0"><table style="border-collapse:collapse">
+      ${info('รอบจ่าย', esc(CYCLE[P.cycle]))}${info('งวดวันที่', esc(periodText(P.from, P.to)))}${info('วันที่จ่าย', esc(thDate(adj.payDate || todayStr(), {day:'numeric',month:'long',year:'numeric'})))}
+      ${info('โอนเข้าบัญชี', e.bankAccount ? esc(e.bankName || '') + ' ' + esc(maskAcct(e.bankAccount)) : '–')}</table></td></tr></table>
+  <table style="width:100%;border-collapse:collapse;margin-top:14px"><tr>
+    <td style="width:50%;vertical-align:top;padding-right:8px"><div style="font-weight:700;font-size:13px;border-bottom:2px solid #111;padding:4px 8px">รายได้</div>${list(t.earn, 'ไม่มีรายได้ในงวดนี้')}</td>
+    <td style="width:50%;vertical-align:top;padding-left:8px"><div style="font-weight:700;font-size:13px;border-bottom:2px solid #111;padding:4px 8px">รายการหัก</div>${list(t.ded, 'ไม่มีรายการหัก')}</td></tr>
+    <tr><td style="padding:8px 8px 0 8px;font-size:13px"><b>รวมรายได้</b><span style="float:right;font-weight:700">${money(t.earnings)}</span></td>
+      <td style="padding:8px 8px 0 16px;font-size:13px"><b>รวมรายการหัก</b><span style="float:right;font-weight:700">${money(t.deductions)}</span></td></tr></table>
+  <table style="width:100%;border-collapse:collapse;margin-top:14px;background:#111;color:#fff"><tr>
+    <td style="padding:10px 12px;font-size:14px;font-weight:700">เงินได้สุทธิ<div style="font-weight:400;font-size:12px;color:#ddd">(${esc(bahtText(t.net))})</div></td>
+    <td style="padding:10px 12px;text-align:right;font-size:22px;font-weight:700;white-space:nowrap">${money(t.net)} บาท</td></tr></table>
+  <div style="font-size:12px;color:#444;margin-top:10px;line-height:1.6">สรุปงวดนี้: มาทำงาน ${P.present} วัน${P.paidLeave ? ` · ลาได้ค่าจ้าง ${P.paidLeave} วัน` : ''}${(P.absent + P.unpaidLeave) ? ` · ขาด/ลาไม่ได้ค่าจ้าง ${P.absent + P.unpaidLeave} วัน` : ''}${P.lateMin ? ` · มาสายรวม ${P.lateMin} นาที` : ''}${P.otMin ? ` · OT ${hrs(P.otMin)} ชม.` : ''}${leaves ? `<br>การลา: ${leaves}` : ''}
+    ${adj.note ? `<br>หมายเหตุ: ${esc(adj.note)}` : ''}</div>
+  <table style="width:100%;border-collapse:collapse;margin-top:34px;font-size:12px;color:#444"><tr>
+    <td style="width:50%;text-align:center">.................................................<br>ผู้จ่ายเงิน</td>
+    <td style="width:50%;text-align:center">.................................................<br>ผู้รับเงิน</td></tr></table>
+  <div style="font-size:10.5px;color:#777;margin-top:14px;text-align:center">เอกสารนี้เป็นความลับเฉพาะพนักงาน · ออกโดยระบบลงเวลา ${esc(s.companyName || '')}</div>
+</div>`;
+}
+function printSlips(items){
+  $('#print-area').innerHTML = items.map(x => `<div class="slip-page">${slipHtml(x.P, x.adj, LOGO())}</div>`).join('');
+  // รอให้รูปโลโก้ในสลิปโหลดก่อนสั่งพิมพ์
+  setTimeout(() => window.print(), 300);
+}
+function slipPayload(x, html){
+  const t = slipCalc(x.P, x.adj);
+  return { empId:x.P.emp.id, periodType:x.P.cycle, periodStart:x.P.from, periodEnd:x.P.to,
+    earnings:t.earnings, deductions:t.deductions, netPay:t.net, adj:x.adj, html,
+    subject:`สลิปเงินเดือน งวด ${periodText(x.P.from, x.P.to)} – ${S.settings.companyName || ''}`, logo: html ? LOGO() : undefined };
+}
+const emailSlip = x => A('adminEmailPayslip', slipPayload(x, slipHtml(x.P, x.adj, 'cid:logo')));
+
+function admSlip(body){
+  const t0 = todayStr();
+  const F = S.A.filters.slip ||= { cycle:'monthly', month:t0.slice(0,7), half: Number(t0.slice(8)) <= 15 ? '1' : '2', weekStart:mondayOf(t0), all:false };
+  const per = periodOf(F), c = cfg(), D = S.A.D;
+  const emps = S.A.raw.employees.filter(e => (!e.startDate || e.startDate <= per.to) && (!e.endDate || e.endDate >= per.from)
+    && (F.all || (e.payCycle || 'monthly') === F.cycle));
+  const items = emps.map(e => { const P = payrollRange(e, per.from, per.to, D, c, F.cycle), saved = findSlip(e.id, per);
+    return { P, saved, adj: slipAdj(P, saved) }; });
+  S.A.slipItems = items;
+  const totals = items.map(x => slipCalc(x.P, x.adj));
+  const sum = totals.reduce((s, t) => s + t.net, 0);
+  const rows = items.map((x, i) => { const e = x.P.emp, t = totals[i];
+    const st = x.saved && x.saved.sentAt ? `<span class="chip ok">ส่งอีเมลแล้ว ${thDate(x.saved.sentAt.slice(0,10),{day:'numeric',month:'short'})}</span>`
+      : x.saved ? '<span class="chip">บันทึกแล้ว</span>' : '<span class="chip warn">ยังไม่บันทึก</span>';
+    return `<tr class="click" data-slip="${i}"><td>${esc(e.code)}</td><td>${esc(fullName(e))}<div class="small muted">${esc(CYCLE[e.payCycle || 'monthly'])}${e.email ? '' : ' · ไม่มีอีเมล'}</div></td>
+      <td class="small">${e.bankAccount ? esc(e.bankName) + '<div class="num">' + esc(e.bankAccount) + '</div>' : '<span class="muted">ยังไม่ระบุ</span>'}</td>
+      <td class="r num">${money(t.earnings)}</td><td class="r num">${money(t.deductions)}</td><td class="r num"><b>${money(t.net)}</b></td><td>${st}</td></tr>`; }).join('');
+  const months = F.cycle === 'weekly' ? `<div><label for="sl-week">เริ่มวันที่ (7 วัน)</label><input type="date" id="sl-week" value="${F.weekStart}"></div>`
+    : `<div><label for="sl-month">เดือน</label><input type="month" id="sl-month" value="${F.month}"></div>` +
+      (F.cycle === 'half' ? `<div><label for="sl-half">งวด</label><select id="sl-half"><option value="1">วันที่ 1–15</option><option value="2">วันที่ 16–สิ้นเดือน</option></select></div>` : '');
+  body.innerHTML = `
+    <div class="toolbar">
+      <div><label for="sl-cycle">รอบจ่าย</label><select id="sl-cycle">${Object.entries(CYCLE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      ${months}
+      <div style="flex-basis:auto;display:flex;align-items:flex-end"><label class="check"><input type="checkbox" id="sl-all" ${F.all ? 'checked' : ''}> แสดงพนักงานทุกรอบจ่าย</label></div>
+    </div>
+    <div class="row" style="align-items:center">
+      <h2 style="flex:1 1 auto">งวด ${esc(periodText(per.from, per.to))}</h2>
+      <div style="flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn ghost" id="sl-print">พิมพ์ทั้งหมด</button><button class="btn ghost" id="sl-mail">ส่งอีเมลทั้งหมด</button><button class="btn ghost" id="sl-csv">รายการโอนเงิน (CSV)</button></div></div>
+    <div class="stats"><div class="stat"><b>${items.length}</b><span>พนักงานในงวดนี้</span></div><div class="stat"><b>${money(sum)}</b><span>ยอดโอนสุทธิรวม (บาท)</span></div>
+      <div class="stat"><b>${items.filter(x => x.saved && x.saved.sentAt).length}</b><span>ส่งอีเมลแล้ว</span></div></div>
+    <div class="tbl-wrap"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>บัญชี</th><th class="r">รายได้</th><th class="r">รายการหัก</th><th class="r">สุทธิ</th><th>สถานะ</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="7" class="muted">ไม่มีพนักงานรอบ${esc(CYCLE[F.cycle])}ในงวดนี้ (ตั้งรอบจ่ายได้ที่หน้า “พนักงาน” หรือติ๊ก “แสดงพนักงานทุกรอบจ่าย”)</td></tr>`}</tbody>
+      <tfoot><tr><td colspan="5">รวม</td><td class="r num">${money(sum)}</td><td></td></tr></tfoot></table></div>
+    <p class="small muted" style="margin:0">แตะชื่อเพื่อดูสลิป แก้ภาษี/ประกันสังคม/รายการอื่น แล้วบันทึก พิมพ์ หรือส่งอีเมล · ประกันสังคมเป็นค่าแนะนำ ตรวจยอดรวมทั้งเดือนอีกครั้งเมื่อจ่ายหลายงวดต่อเดือน · บัญชี Google ฟรีส่งอีเมลได้ประมาณ 100 ฉบับ/วัน</p>`;
+  $('#sl-cycle').value = F.cycle;
+  if ($('#sl-half')) $('#sl-half').value = F.half;
+  $('#sl-cycle').onchange = e => { F.cycle = e.target.value; renderAdmin(); };
+  if ($('#sl-month')) $('#sl-month').onchange = e => { if (e.target.value){ F.month = e.target.value; renderAdmin(); } };
+  if ($('#sl-half')) $('#sl-half').onchange = e => { F.half = e.target.value; renderAdmin(); };
+  if ($('#sl-week')) $('#sl-week').onchange = e => { if (e.target.value){ F.weekStart = e.target.value; renderAdmin(); } };
+  $('#sl-all').onchange = e => { F.all = e.target.checked; renderAdmin(); };
+  $$('[data-slip]', body).forEach(tr => tr.onclick = () => openSlip(items[+tr.dataset.slip]));
+  $('#sl-print').onclick = () => items.length ? printSlips(items) : toast('ไม่มีสลิปในงวดนี้', true);
+  $('#sl-csv').onclick = () => downloadCSV(`รายการโอนเงิน_${per.from}_${per.to}.csv`, [['รหัส','ชื่อ-นามสกุล','ธนาคาร','เลขบัญชี','ชื่อบัญชี','อีเมล','รายได้','รายการหัก','ยอดโอนสุทธิ'],
+    ...items.map((x, i) => [x.P.emp.code, fullName(x.P.emp), x.P.emp.bankName, x.P.emp.bankAccount, x.P.emp.bankAccountName || fullName(x.P.emp), x.P.emp.email,
+      totals[i].earnings.toFixed(2), totals[i].deductions.toFixed(2), totals[i].net.toFixed(2)])]);
+  $('#sl-mail').onclick = async () => {
+    const ok = items.filter(x => x.P.emp.email), skip = items.length - ok.length;
+    if (!ok.length) return toast('ยังไม่มีพนักงานที่มีอีเมลในงวดนี้', true);
+    if (!await ask(`ส่งสลิปงวด ${periodText(per.from, per.to)} ทางอีเมลให้พนักงาน ${ok.length} คน?${skip ? ` (ข้าม ${skip} คนที่ไม่มีอีเมล)` : ''} ระบบจะบันทึกสลิปพร้อมกัน`, { yes:'ส่งอีเมล' })) return;
+    const btn = $('#sl-mail'); btn.disabled = true; let sent = 0; const fails = [];
+    for (const x of ok){
+      btn.textContent = `กำลังส่ง ${sent + fails.length + 1}/${ok.length}…`;
+      try { await emailSlip(x); sent++; } catch(e){ fails.push(fullName(x.P.emp) + ': ' + e.message); if (/โควตา/.test(e.message)) break; }
+    }
+    btn.disabled = false;
+    toast(`ส่งแล้ว ${sent} ฉบับ${fails.length ? ` · ไม่สำเร็จ ${fails.length}: ${fails.join(' / ')}` : ''}`, !!fails.length);
+    await reloadAdmin();
+  };
+}
+function openSlip(x){
+  const a = x.adj, e = x.P.emp;
+  const m = openModal(`สลิป ${fullName(e)}`, `
+    <div class="grid2">
+      <div><label for="sa-payDate">วันที่จ่าย</label><input type="date" id="sa-payDate" value="${esc(a.payDate || todayStr())}"></div>
+      <div><label for="sa-sso">ประกันสังคม (บาท)</label><input type="number" id="sa-sso" min="0" step="0.01" value="${esc(a.sso ?? 0)}"><div class="small muted">ค่าแนะนำ ${money(ssoSuggest(x.P))}${e.sso === 'true' ? '' : ' (ตั้งไว้ไม่หัก)'}</div></div>
+      <div><label for="sa-tax">ภาษีหัก ณ ที่จ่าย (บาท)</label><input type="number" id="sa-tax" min="0" step="0.01" value="${esc(a.tax ?? 0)}"></div>
+      <div><label for="sa-otherIncomeLabel">รายได้อื่น (ชื่อรายการ)</label><input id="sa-otherIncomeLabel" maxlength="80" value="${esc(a.otherIncomeLabel || '')}" placeholder="เช่น ค่าเดินทาง"></div>
+      <div><label for="sa-otherIncome">รายได้อื่น (บาท)</label><input type="number" id="sa-otherIncome" min="0" step="0.01" value="${esc(a.otherIncome ?? 0)}"></div>
+      <div><label for="sa-otherDeductLabel">รายการหักอื่น (ชื่อรายการ)</label><input id="sa-otherDeductLabel" maxlength="80" value="${esc(a.otherDeductLabel || '')}" placeholder="เช่น เบิกเงินล่วงหน้า"></div>
+      <div><label for="sa-otherDeduct">รายการหักอื่น (บาท)</label><input type="number" id="sa-otherDeduct" min="0" step="0.01" value="${esc(a.otherDeduct ?? 0)}"></div>
+    </div>
+    <div><label for="sa-note">หมายเหตุบนสลิป</label><input id="sa-note" maxlength="200" value="${esc(a.note || '')}"></div>
+    <div class="row"><button class="btn" id="sa-save">บันทึกสลิป</button><button class="btn ghost" id="sa-print">พิมพ์</button>
+      <button class="btn ghost" id="sa-mail" ${e.email ? '' : 'disabled title="ยังไม่มีอีเมลในข้อมูลพนักงาน"'}>${e.email ? 'ส่งอีเมลถึง ' + esc(e.email) : 'ไม่มีอีเมล'}</button></div>
+    ${x.saved && x.saved.sentAt ? `<div class="small muted">ส่งอีเมลล่าสุด ${esc(x.saved.sentAt.slice(0,16).replace('T',' '))} ถึง ${esc(x.saved.sentTo)}</div>` : ''}
+    <div class="slip-preview" id="sa-prev"></div>`);
+  const read = () => { ['payDate','sso','tax','otherIncome','otherIncomeLabel','otherDeduct','otherDeductLabel','note'].forEach(k => {
+      const v = $('#sa-' + k).value.trim(); a[k] = ['sso','tax','otherIncome','otherDeduct'].includes(k) ? Math.max(0, num(v)) : v; }); };
+  const draw = () => { read(); $('#sa-prev').innerHTML = slipHtml(x.P, a, LOGO()); };
+  draw(); $$('input', m).forEach(i => i.addEventListener('input', draw));
+  $('#sa-save').onclick = () => busy($('#sa-save'), async () => { read(); await A('adminSavePayslip', slipPayload(x)); toast('บันทึกสลิปแล้ว'); closeModal(); await reloadAdmin(); });
+  $('#sa-print').onclick = () => { read(); printSlips([x]); };
+  $('#sa-mail').onclick = async () => {
+    read();
+    if (!await ask(`ส่งสลิปงวด ${periodText(x.P.from, x.P.to)} ไปที่ ${e.email}?`, { yes:'ส่งอีเมล' })) return;
+    await busy($('#sa-mail'), () => emailSlip(x)); toast('ส่งอีเมลแล้ว'); closeModal(); await reloadAdmin();
+  };
+}
+
 /* ---------- การลา ---------- */
 function admLeave(body){
   const F = S.A.filters.leave ||= { year: todayStr().slice(0,4) };
@@ -1085,7 +1343,10 @@ function admEmp(body){
       <div class="row" style="align-items:center"><div class="name" style="flex:1 1 auto">${esc(fullName(e))}${e.nickname ? ' <span class="muted">(' + esc(e.nickname) + ')</span>' : ''}</div>${e.status !== 'active' ? '<span class="chip" style="flex:0 0 auto">พ้นสภาพ</span>' : ''}</div>
       <div class="small muted">${esc(e.code)} · ${esc(e.position || '–')}</div>
       <dl class="kv small"><dt>ค่าจ้าง</dt><dd class="num">${money(num(e.payRate))} ${e.payType === 'monthly' ? '/เดือน' : '/วัน'}</dd>
-        <dt>เริ่มงาน</dt><dd>${thDate(e.startDate)} (${ymText(sv)})</dd><dt>อายุ</dt><dd>${age ? age.y + ' ปี' : '–'}</dd></dl>
+        <dt>เริ่มงาน</dt><dd>${thDate(e.startDate)} (${ymText(sv)})</dd><dt>อายุ</dt><dd>${age ? age.y + ' ปี' : '–'}</dd>
+        <dt>รอบจ่าย</dt><dd>${CYCLE[e.payCycle || 'monthly']}</dd>
+        <dt>สาขา</dt><dd>${empLocIds(e).length ? empLocIds(e).map(i => esc((S.A.raw.locations.find(l => l.id === i) || {}).name || '')).join(', ') : 'ทุกสาขา'}</dd>
+        <dt>บัญชี</dt><dd>${e.bankAccount ? esc(e.bankName) + ' ' + esc(maskAcct(e.bankAccount)) : '<span class="muted">ยังไม่ระบุ</span>'}</dd></dl>
       <div class="row" style="gap:6px"><span class="chip bad">ผิดพลาด ${cnt('mistake')}</span><span class="chip kraft">รางวัล ${cnt('reward')}</span><span class="chip brand">ผลงาน ${cnt('performance')}</span></div>
     </div>`;
   }).join('');
@@ -1101,6 +1362,7 @@ function admEmp(body){
 function openEmp(id){
   const e = id ? empById(id) : { payType:'daily', status:'active', startDate:todayStr() };
   const notes = id ? S.A.raw.notes.filter(n => n.empId === id).sort((a,b) => b.date.localeCompare(a.date)) : [];
+  const docs = id ? (S.A.raw.documents || []).filter(d => d.empId === id) : [];
   const col = k => `<div class="notes-col"><h3>${NOTE_CAT[k]}</h3>${notes.filter(n => n.category === k).map(n => `
       <div class="note ${k}"><div class="row" style="align-items:center"><b style="flex:1 1 auto">${esc(n.title)}</b><button class="btn ghost small" style="flex:0 0 auto" data-ndel="${esc(n.id)}">ลบ</button></div>
       <div class="small muted">${thDate(n.date)}${num(n.amount) ? ' · ' + money(num(n.amount)) + ' บาท' : ''}</div>${n.detail ? `<div class="small">${esc(n.detail)}</div>` : ''}</div>`).join('') || '<div class="small muted">ยังไม่มีบันทึก</div>'}</div>`;
@@ -1111,14 +1373,35 @@ function openEmp(id){
       ${f('position','ตำแหน่ง')}${f('phone','เบอร์โทร','tel')}${f('birthDate','วันเดือนปีเกิด','date')}${f('startDate','วันที่เริ่มงาน','date')}
       <div><label for="ef-payType">ประเภทค่าตอบแทน</label><select id="ef-payType"><option value="daily">รายวัน</option><option value="monthly">รายเดือน</option></select></div>
       ${f('payRate','เงินตอบแทน (บาท)','number','min="0" step="0.01"')}
+      <div><label for="ef-payCycle">รอบจ่ายเงิน</label><select id="ef-payCycle"><option value="monthly">รายเดือน</option><option value="half">ทุก 15 วัน (1–15 / 16–สิ้นเดือน)</option><option value="weekly">รายสัปดาห์ (7 วัน)</option></select></div>
+      <div><label for="ef-sso">หักประกันสังคม</label><select id="ef-sso"><option value="true">หัก (มาตรา 33)</option><option value="false">ไม่หัก</option></select></div>
       <div><label for="ef-pin">${id ? 'PIN ใหม่ (เว้นว่าง = ใช้ของเดิม)' : 'PIN 4–6 หลัก *'}</label><input id="ef-pin" inputmode="numeric" maxlength="6" autocomplete="off"></div>
       ${id ? f('endDate','วันที่พ้นสภาพ','date') : ''}
     </div>
+    <h3>เอกสารประจำตัว &amp; ติดต่อ</h3>
+    <div class="grid2">${f('nationalId','เลขบัตรประชาชน / พาสปอร์ต','text','maxlength="30" autocomplete="off"')}${f('email','อีเมล (สำหรับส่งสลิป)','email')}</div>
+    <h3>บัญชีรับเงินเดือน</h3>
+    <div class="grid2">
+      <div><label for="ef-bankName">ธนาคาร</label><input id="ef-bankName" list="bank-list" value="${esc(e.bankName || '')}" placeholder="เลือกหรือพิมพ์ชื่อธนาคาร"></div>
+      ${f('bankAccount','เลขบัญชี','text','inputmode="numeric" maxlength="30" autocomplete="off"')}${f('bankAccountName','ชื่อบัญชี','text','placeholder="ถ้าไม่ตรงกับชื่อพนักงาน"')}</div>
+    <datalist id="bank-list">${BANKS.map(b => `<option value="${esc(b)}">`).join('')}</datalist>
+    <h3>สาขาที่ลงเวลาได้</h3>
+    ${S.A.raw.locations.length ? `<div class="days">${S.A.raw.locations.map(l => `<label><input type="checkbox" data-loc="${esc(l.id)}" ${empLocIds(e).includes(l.id) ? 'checked' : ''}> ${esc(l.name)}</label>`).join('')}</div>
+      <p class="small muted" style="margin:0">ไม่เลือกเลย = ลงเวลาได้ทุกสาขา</p>` : '<p class="small muted" style="margin:0">ยังไม่มีสาขา เพิ่มได้ที่ “บริษัท &amp; ตั้งค่า”</p>'}
     <div class="row"><button class="btn" id="ef-save">บันทึกข้อมูลพนักงาน</button>
       ${id && e.status === 'active' ? '<button class="btn ghost" id="ef-resign">ให้พ้นสภาพ (ลาออก)</button>' : ''}
       ${id && e.status !== 'active' ? '<button class="btn ghost" id="ef-back">กลับมาทำงาน</button>' : ''}
       ${id ? '<button class="btn danger" id="ef-del">ลบถาวร</button>' : ''}</div>
     ${id ? `<hr style="border:0;border-top:1px solid var(--line);width:100%">
+    <div class="card" style="background:var(--surface-2)"><h3>ไฟล์เอกสาร (เก็บใน Google Drive)</h3>
+      <div class="tbl-wrap"><table><tbody>${docs.map(d => `<tr><td>${esc(DOC_LABELS[d.docType] || d.docType)}${d.title ? '<div class="small muted">' + esc(d.title) + '</div>' : ''}</td>
+        <td class="small muted">${esc(d.fileName)} · ${esc(d.sizeKB)} KB · ${thDate(String(d.uploadedAt).slice(0,10))}</td>
+        <td><div style="display:flex;gap:6px"><button class="btn ghost small" data-docview="${esc(d.id)}">เปิด</button><button class="btn ghost small" data-docdel="${esc(d.id)}">ลบ</button></div></td></tr>`).join('')
+        || '<tr><td class="muted">ยังไม่มีเอกสาร</td></tr>'}</tbody></table></div>
+      <div class="grid2"><div><label for="df-type">ประเภทเอกสาร</label><select id="df-type">${Object.entries(DOC_LABELS).map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
+        <div><label for="df-title">คำอธิบาย (ถ้ามี)</label><input id="df-title" maxlength="120"></div>
+        <div><label for="df-file">ไฟล์ (รูปภาพหรือ PDF ไม่เกิน 8 MB)</label><input id="df-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></div></div>
+      <button class="btn" id="df-save">อัปโหลดเอกสาร</button></div>
     <div class="grid2">${col('mistake')}${col('reward')}${col('performance')}</div>
     <div class="card" style="background:var(--surface-2)"><h3>เพิ่มบันทึก</h3>
       <div class="grid2"><div><label for="nf-cat">ประเภท</label><select id="nf-cat"><option value="performance">บันทึกผลงาน</option><option value="reward">บันทึกรางวัล</option><option value="mistake">บันทึกข้อผิดพลาด</option></select></div>
@@ -1129,10 +1412,15 @@ function openEmp(id){
       <p class="small muted" style="margin:0">เงินรางวัลจะถูกรวมในค่าแรงเดือนของวันที่บันทึก</p>
       <button class="btn" id="nf-save">เพิ่มบันทึก</button></div>` : ''}`);
   $('#ef-payType').value = e.payType || 'daily';
+  $('#ef-payCycle').value = e.payCycle || 'monthly';
+  $('#ef-sso').value = e.sso === 'true' ? 'true' : 'false';
+  if (!id) $('#ef-sso').value = 'true';
   $('#ef-save').onclick = () => busy($('#ef-save'), async () => {
     const v = k => $('#ef-' + k) ? $('#ef-' + k).value.trim() : undefined;
     const emp = { id, firstName:v('firstName'), lastName:v('lastName'), nickname:v('nickname'), code:v('code'), position:v('position'), phone:v('phone'),
-      birthDate:v('birthDate'), startDate:v('startDate'), payType:v('payType'), payRate:v('payRate'), pin:v('pin') };
+      birthDate:v('birthDate'), startDate:v('startDate'), payType:v('payType'), payRate:v('payRate'), pin:v('pin'),
+      payCycle:v('payCycle'), sso:v('sso'), nationalId:v('nationalId'), email:v('email'), bankName:v('bankName'), bankAccount:v('bankAccount'),
+      bankAccountName:v('bankAccountName'), locationIds: $$('[data-loc]', m).filter(x => x.checked).map(x => x.dataset.loc).join(',') };
     if (id) emp.endDate = v('endDate');
     await A('adminSaveEmployee', emp); closeModal(); toast('บันทึกข้อมูลพนักงานแล้ว'); await reloadAdmin();
   });
@@ -1155,6 +1443,45 @@ function openEmp(id){
     if (!await ask('ลบบันทึกนี้?', { yes:'ลบ' })) return;
     await busy(b, () => A('adminDeleteNote', b.dataset.ndel)); await reloadAdmin(); openEmp(id);
   });
+  $('#df-save').onclick = () => busy($('#df-save'), async () => {
+    const file = $('#df-file').files[0];
+    if (!file) throw new Error('กรุณาเลือกไฟล์');
+    const dataUrl = await readDocFile(file);
+    await A('adminUploadDocument', { empId:id, docType:$('#df-type').value, title:$('#df-title').value.trim(), fileName:file.name, dataUrl });
+    toast('อัปโหลดเอกสารแล้ว'); await reloadAdmin(); openEmp(id);
+  });
+  $$('[data-docview]', m).forEach(b => b.onclick = () => busy(b, async () => {
+    const d = docs.find(x => x.id === b.dataset.docview);
+    const url = await A('adminGetDocument', d.id);
+    // เปิดเป็น blob เพื่อให้ดู PDF ได้ทั้งใน Apps Script และ GitHub Pages
+    const bytes = Uint8Array.from(atob(url.split(',')[1]), ch => ch.charCodeAt(0));
+    const blobUrl = URL.createObjectURL(new Blob([bytes], { type:d.mimeType }));
+    if (d.mimeType.startsWith('image/')) openModal(DOC_LABELS[d.docType] || 'เอกสาร', `<img src="${blobUrl}" alt="${esc(d.fileName)}" style="border-radius:10px;align-self:center"><a class="btn ghost" href="${blobUrl}" download="${esc(d.fileName)}" style="text-decoration:none;text-align:center">ดาวน์โหลด</a>`);
+    else openModal(DOC_LABELS[d.docType] || 'เอกสาร', `<p>${esc(d.fileName)}</p><a class="btn" href="${blobUrl}" download="${esc(d.fileName)}" style="text-decoration:none;text-align:center">ดาวน์โหลด PDF</a>`);
+  }));
+  $$('[data-docdel]', m).forEach(b => b.onclick = async () => {
+    if (!await ask('ลบเอกสารนี้? ไฟล์จะถูกย้ายไปถังขยะของ Google Drive (กู้คืนได้ภายใน 30 วัน)', { yes:'ลบ' })) return;
+    await busy(b, () => A('adminDeleteDocument', b.dataset.docdel)); toast('ลบเอกสารแล้ว'); await reloadAdmin(); openEmp(id);
+  });
+}
+const DOC_LABELS = { idcard:'สำเนาบัตรประชาชน', house:'สำเนาทะเบียนบ้าน', bankbook:'สำเนาหน้าสมุดบัญชี', education:'วุฒิการศึกษา',
+  medical:'ใบรับรองแพทย์', contract:'สัญญาจ้าง', passport:'พาสปอร์ต / ใบอนุญาตทำงาน', other:'อื่น ๆ' };
+const BANKS = ['กสิกรไทย','ไทยพาณิชย์','กรุงเทพ','กรุงไทย','กรุงศรีอยุธยา','ทหารไทยธนชาต (ttb)','ออมสิน','ธ.ก.ส.','ยูโอบี','ซีไอเอ็มบี ไทย','เกียรตินาคินภัทร','แลนด์ แอนด์ เฮ้าส์','อาคารสงเคราะห์ (ธอส.)'];
+// รูปใหญ่ย่อให้ไม่เกิน 2000 px เพื่อไม่ให้ไฟล์ใหญ่เกิน ส่วน PDF ส่งตามเดิม
+function readDocFile(file){
+  return new Promise((res, rej) => {
+    if (file.size > 8*1024*1024) return rej(new Error('ไฟล์ใหญ่เกิน 8 MB'));
+    if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(file.type)) return rej(new Error('รองรับเฉพาะรูปภาพ (JPG/PNG) หรือ PDF'));
+    if (file.type.startsWith('image/') && file.size > 1.5*1024*1024){
+      const img = new Image(), u = URL.createObjectURL(file);
+      img.onload = () => { URL.revokeObjectURL(u); const sc = Math.min(1, 2000/Math.max(img.naturalWidth, img.naturalHeight));
+        const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth*sc); cv.height = Math.round(img.naturalHeight*sc);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg', 0.85)); };
+      img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('เปิดรูปไม่ได้')); };
+      img.src = u; return;
+    }
+    const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('อ่านไฟล์ไม่ได้')); r.readAsDataURL(file);
+  });
 }
 
 /* ---------- บริษัท & ตั้งค่า ---------- */
@@ -1172,14 +1499,17 @@ function admCompany(body){
       ${f('companyName','ชื่อบริษัท')}${f('companyTaxId','เลขประจำตัวผู้เสียภาษี')}${f('companyPhone','โทรศัพท์','tel')}${f('companyEmail','อีเมล','email')}</div>
       <div><label for="st-companyAddress">ที่อยู่</label><textarea id="st-companyAddress">${esc(s.companyAddress || '')}</textarea></div></div>
 
-    <div class="card"><h3>จุดลงเวลา (อ้างอิง Google Maps)</h3>
-      <div><label for="st-mapsLink">วางลิงก์ Google Maps หรือพิกัด (เช่น 13.756331, 100.501765)</label>
-        <div class="row" style="align-items:stretch"><input id="st-mapsLink" placeholder="วางพิกัดหรือลิงก์ Google Maps ที่นี่" style="flex:3 1 260px"><button class="btn ghost" id="st-parse" style="flex:0 0 auto">ใช้พิกัดนี้</button></div>
-        <p class="small muted" style="margin:4px 0 0">วิธีง่ายสุด: เปิด Google Maps คลิกขวาที่ตำแหน่งบริษัท แล้วคลิกตัวเลขพิกัดบรรทัดแรกเพื่อคัดลอก นำมาวางที่นี่ (ลิงก์ย่อ maps.app.goo.gl ใช้ไม่ได้)</p></div>
-      <div class="grid2">${f('officeName','ชื่อจุดลงเวลา')}${f('officeLat','ละติจูด')}${f('officeLng','ลองจิจูด')}${f('radiusM','รัศมีที่อนุญาต (เมตร)','number','min="20"')}
+    <div class="card"><div class="row" style="align-items:center"><h3 style="flex:1 1 auto">จุดลงเวลา / สาขา (อ้างอิง Google Maps)</h3><button class="btn small" id="loc-add" style="flex:0 0 auto">+ เพิ่มสาขา</button></div>
+      <div class="tbl-wrap"><table><thead><tr><th>สาขา</th><th>พิกัด</th><th class="r">รัศมี (ม.)</th><th class="r">พนักงาน</th><th></th></tr></thead><tbody>
+        ${S.A.raw.locations.map(l => { const n = activeEmps().filter(e => empLocIds(e).includes(l.id)).length;
+          return `<tr><td><b>${esc(l.name)}</b></td><td class="num small"><a href="${mapsLink(l.lat, l.lng)}" target="_blank" rel="noopener">${esc(l.lat)}, ${esc(l.lng)}</a></td><td class="r num">${esc(l.radiusM)}</td><td class="r num">${n}</td>
+          <td><div style="display:flex;gap:6px"><button class="btn ghost small" data-locedit="${esc(l.id)}">แก้ไข</button><button class="btn ghost small" data-locdel="${esc(l.id)}">ลบ</button></div></td></tr>`; }).join('')
+          || '<tr><td colspan="5" class="muted">ยังไม่มีสาขา กด “+ เพิ่มสาขา”</td></tr>'}
+      </tbody></table></div>
+      <p class="small muted" style="margin:0">เลือกสาขาให้พนักงานแต่ละคนได้ในหน้า “พนักงาน” · ถ้าไม่เลือก พนักงานคนนั้นลงเวลาได้ทุกสาขา · “พนักงาน” ในตารางนับเฉพาะคนที่ระบุสาขานี้ไว้</p>
+      <div class="grid2">
         <div><label for="st-locationMode">การตรวจตำแหน่ง</label><select id="st-locationMode"><option value="enforce">ต้องอยู่ในรัศมีจึงลงเวลาได้</option><option value="record">บันทึกพิกัดอย่างเดียว (ลงเวลาได้ทุกที่)</option></select></div>
-        <div><label for="st-requirePhoto">รูปถ่ายตอนเข้างาน</label><select id="st-requirePhoto"><option value="true">บังคับ</option><option value="false">ไม่บังคับ</option></select></div></div>
-      <div class="row"><button class="btn ghost" id="st-here">ใช้ตำแหน่งปัจจุบันของฉัน (ยืนอยู่ที่บริษัท)</button><a id="st-view" class="btn ghost" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center" target="_blank" rel="noopener">ดูจุดนี้บน Google Maps</a></div></div>
+        <div><label for="st-requirePhoto">รูปถ่ายตอนเข้างาน</label><select id="st-requirePhoto"><option value="true">บังคับ</option><option value="false">ไม่บังคับ</option></select></div></div></div>
 
     <div class="card"><h3>เวลาทำงาน</h3><div class="grid2">
       ${f('workStart','เวลาเข้างาน','time')}${f('workEnd','เวลาเลิกงาน','time')}${f('lunchStart','พักเที่ยงเริ่ม','time')}${f('lunchEnd','พักเที่ยงสิ้นสุด','time')}${f('graceMin','ผ่อนผันมาสาย (นาที)','number','min="0"')}</div>
@@ -1190,8 +1520,10 @@ function admCompany(body){
       ${f('otRate','OT วันทำงาน (เท่า)','number','step="0.1" min="1"')}${f('holidayRateDaily','ทำงานวันหยุด – รายวัน (เท่า)','number','step="0.1"')}${f('holidayRateMonthly','ทำงานวันหยุด – รายเดือน (เท่า เพิ่มจากเงินเดือน)','number','step="0.1"')}
       ${f('holidayOtRate','OT ในวันหยุด (เท่า)','number','step="0.1"')}${f('otMinMinutes','เริ่มนับ OT เมื่อเกิน (นาที)','number','min="0"')}${f('otRoundMinutes','ปัด OT ลงทีละ (นาที)','number','min="1"')}
       ${f('monthlyDivisor','หารเงินเดือนเป็นรายวันด้วย','number','min="1"')}
+      ${f('ssoRate','ประกันสังคม ลูกจ้างจ่าย (%)','number','step="0.1" min="0"')}${f('ssoWageCap','ประกันสังคม เพดานค่าจ้าง/เดือน','number','min="0"')}${f('ssoWageMin','ประกันสังคม ค่าจ้างขั้นต่ำ/เดือน','number','min="0"')}
       <div><label for="st-deductLate">มาสาย</label><select id="st-deductLate"><option value="false">แสดงอย่างเดียว ไม่หักเงิน</option><option value="true">หักค่าแรงตามสัดส่วนเวลาที่ไม่ได้ทำงาน</option></select></div></div>
-      <p class="small muted" style="margin:0">ค่าเริ่มต้นตาม พ.ร.บ.คุ้มครองแรงงาน: OT 1.5 เท่า · ทำงานวันหยุด 2 เท่า (รายวัน) / 1 เท่า (รายเดือน) · OT วันหยุด 3 เท่า</p></div>
+      <p class="small muted" style="margin:0">ค่าเริ่มต้นตาม พ.ร.บ.คุ้มครองแรงงาน: OT 1.5 เท่า · ทำงานวันหยุด 2 เท่า (รายวัน) / 1 เท่า (รายเดือน) · OT วันหยุด 3 เท่า<br>
+        ประกันสังคม มาตรา 33 ปี 2569–2571: 5% ของค่าจ้าง เพดาน 17,500 บาท (สูงสุด 875 บาท/เดือน) ใช้เป็นค่าแนะนำในสลิป แก้ในสลิปแต่ละใบได้</p></div>
 
     <div class="card"><h3>ประเภทการลาและสิทธิ์ต่อปี</h3>
       <div class="tbl-wrap"><table><thead><tr><th>ประเภท</th><th>ลาได้ (วัน/ปี)</th><th>ได้ค่าจ้าง (วัน/ปี)</th><th>อายุงานขั้นต่ำ (ปี)</th><th>นับวันหยุดรวม</th><th>หมายเหตุ</th></tr></thead><tbody>${lt}</tbody></table></div>
@@ -1202,18 +1534,18 @@ function admCompany(body){
 
     <button class="btn big" id="st-save" style="font-size:1.1rem;min-height:56px">บันทึกการตั้งค่าทั้งหมด</button>`;
   ['locationMode','requirePhoto','deductLate'].forEach(k => $('#st-' + k).value = s[k] || $('#st-' + k).options[0].value);
-  const upView = () => { const la = $('#st-officeLat').value, ln = $('#st-officeLng').value; const a = $('#st-view'); if (la && ln){ a.href = mapsLink(la, ln); a.hidden = false; } else a.hidden = true; };
-  upView(); $('#st-officeLat').oninput = $('#st-officeLng').oninput = upView;
-  $('#st-parse').onclick = () => { const p = parseLatLng($('#st-mapsLink').value); if (!p){ toast('อ่านพิกัดจากข้อความนี้ไม่ได้', true); return; }
-    $('#st-officeLat').value = p.lat.toFixed(6); $('#st-officeLng').value = p.lng.toFixed(6); upView(); toast('ได้พิกัดแล้ว กด “บันทึกการตั้งค่าทั้งหมด”'); };
-  $('#st-here').onclick = () => { if (!navigator.geolocation) return toast('อุปกรณ์ไม่รองรับ GPS', true);
-    navigator.geolocation.getCurrentPosition(p => { $('#st-officeLat').value = p.coords.latitude.toFixed(6); $('#st-officeLng').value = p.coords.longitude.toFixed(6); upView(); toast(`ได้ตำแหน่งแล้ว (±${Math.round(p.coords.accuracy)} ม.) กดบันทึก`); },
-      e => toast('หาตำแหน่งไม่ได้: ' + e.message, true), { enableHighAccuracy:true, timeout:20000 }); };
+  $('#loc-add').onclick = () => openLocation(null);
+  $$('[data-locedit]', body).forEach(b => b.onclick = () => openLocation(S.A.raw.locations.find(l => l.id === b.dataset.locedit)));
+  $$('[data-locdel]', body).forEach(b => b.onclick = async () => {
+    const l = S.A.raw.locations.find(x => x.id === b.dataset.locdel);
+    if (!await ask(`ลบสาขา “${l.name}”? ประวัติลงเวลาเดิมยังเก็บชื่อสาขาไว้ และพนักงานที่เลือกสาขานี้ไว้จะถูกเอาสาขานี้ออก`, { yes:'ลบ' })) return;
+    await busy(b, () => A('adminDeleteLocation', l.id)); toast('ลบสาขาแล้ว'); await reloadAdmin();
+  });
   $('#st-save').onclick = () => busy($('#st-save'), async () => {
-    const keys = ['companyName','companyTaxId','companyPhone','companyEmail','companyAddress','officeName','officeLat','officeLng','radiusM','locationMode','requirePhoto',
-      'workStart','workEnd','lunchStart','lunchEnd','graceMin','otRate','holidayRateDaily','holidayRateMonthly','holidayOtRate','otMinMinutes','otRoundMinutes','monthlyDivisor','deductLate','newAdminPin'];
+    const keys = ['companyName','companyTaxId','companyPhone','companyEmail','companyAddress','locationMode','requirePhoto',
+      'workStart','workEnd','lunchStart','lunchEnd','graceMin','otRate','holidayRateDaily','holidayRateMonthly','holidayOtRate','otMinMinutes','otRoundMinutes','monthlyDivisor','deductLate',
+      'ssoRate','ssoWageCap','ssoWageMin','newAdminPin'];
     const o = {}; keys.forEach(k => o[k] = $('#st-' + k).value.trim());
-    if (o.officeLat && isNaN(parseFloat(o.officeLat)) || o.officeLng && isNaN(parseFloat(o.officeLng))) throw new Error('พิกัดไม่ถูกต้อง');
     if (toMin(o.workEnd) <= toMin(o.workStart)) throw new Error('เวลาเลิกงานต้องหลังเวลาเข้างาน');
     o.workDays = $$('[data-wd]').filter(x => x.checked).map(x => x.dataset.wd).sort().join(',');
     const types = S.leaveTypes.map(t => ({ ...t }));
@@ -1225,6 +1557,33 @@ function admCompany(body){
     if (o.newAdminPin) S.A.pin = o.newAdminPin;
     toast('บันทึกการตั้งค่าแล้ว'); await reloadAdmin();
   });
+}
+
+const empLocIds = e => String(e.locationIds || '').split(',').filter(Boolean);
+function openLocation(l){
+  l = l || { radiusM:'200' };
+  const m = openModal(l.id ? 'แก้ไขสาขา' : 'เพิ่มสาขา / จุดลงเวลา', `
+    <div><label for="lf-name">ชื่อสาขา *</label><input id="lf-name" maxlength="100" value="${esc(l.name || '')}" placeholder="เช่น สำนักงานใหญ่, สาขาบางนา"></div>
+    <div><label for="lf-link">วางลิงก์ Google Maps หรือพิกัด (เช่น 13.756331, 100.501765)</label>
+      <div class="row" style="align-items:stretch"><input id="lf-link" placeholder="วางพิกัดหรือลิงก์ Google Maps ที่นี่" style="flex:3 1 220px"><button class="btn ghost" id="lf-parse" style="flex:0 0 auto">ใช้พิกัดนี้</button></div>
+      <p class="small muted" style="margin:4px 0 0">วิธีง่ายสุด: เปิด Google Maps คลิกขวาที่ตำแหน่งสาขา แล้วคลิกตัวเลขพิกัดบรรทัดแรกเพื่อคัดลอก (ลิงก์ย่อ maps.app.goo.gl ใช้ไม่ได้)</p></div>
+    <div class="grid2"><div><label for="lf-lat">ละติจูด *</label><input id="lf-lat" inputmode="decimal" value="${esc(l.lat || '')}"></div>
+      <div><label for="lf-lng">ลองจิจูด *</label><input id="lf-lng" inputmode="decimal" value="${esc(l.lng || '')}"></div>
+      <div><label for="lf-radius">รัศมีที่อนุญาต (เมตร)</label><input id="lf-radius" type="number" min="20" value="${esc(l.radiusM || '200')}"></div></div>
+    <div class="row"><button class="btn ghost" id="lf-here">ใช้ตำแหน่งปัจจุบันของฉัน</button><a id="lf-view" class="btn ghost" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center" target="_blank" rel="noopener">ดูจุดนี้บน Google Maps</a></div>
+    <button class="btn" id="lf-save">บันทึกสาขา</button>`);
+  const upView = () => { const la = $('#lf-lat').value.trim(), ln = $('#lf-lng').value.trim(), a = $('#lf-view'); if (la && ln){ a.href = mapsLink(la, ln); a.hidden = false; } else a.hidden = true; };
+  upView(); $('#lf-lat').oninput = $('#lf-lng').oninput = upView;
+  $('#lf-parse').onclick = () => { const p = parseLatLng($('#lf-link').value); if (!p) return toast('อ่านพิกัดจากข้อความนี้ไม่ได้', true);
+    $('#lf-lat').value = p.lat.toFixed(6); $('#lf-lng').value = p.lng.toFixed(6); upView(); toast('ได้พิกัดแล้ว'); };
+  $('#lf-here').onclick = () => { if (!navigator.geolocation) return toast('อุปกรณ์ไม่รองรับ GPS', true);
+    navigator.geolocation.getCurrentPosition(p => { $('#lf-lat').value = p.coords.latitude.toFixed(6); $('#lf-lng').value = p.coords.longitude.toFixed(6); upView(); toast(`ได้ตำแหน่งแล้ว (±${Math.round(p.coords.accuracy)} ม.)`); },
+      e => toast('หาตำแหน่งไม่ได้: ' + e.message, true), { enableHighAccuracy:true, timeout:20000 }); };
+  $('#lf-save').onclick = () => busy($('#lf-save'), async () => {
+    await A('adminSaveLocation', { id:l.id, name:$('#lf-name').value.trim(), lat:$('#lf-lat').value.trim(), lng:$('#lf-lng').value.trim(), radiusM:$('#lf-radius').value });
+    closeModal(); toast('บันทึกสาขาแล้ว'); await reloadAdmin();
+  });
+  return m;
 }
 
 /* ---------- วันหยุด ---------- */
