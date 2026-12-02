@@ -156,6 +156,17 @@ tfoot td{font-weight:600;background:var(--surface-2)}
 
 /* พิมพ์สลิป: แสดงเฉพาะสลิป หนึ่งใบต่อหน้า */
 #print-area{display:none}
+/* รายงานที่สั่งพิมพ์ (อยู่ใน #print-area ซึ่งซ่อนบนหน้าจอ) */
+.rp-head{display:flex;gap:12px;align-items:center;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px;color:#000}
+.rp-head img{width:38px;height:53px;object-fit:contain}
+.rp-co{font-weight:700;font-size:14px}.rp-title{font-size:13px;font-weight:600}.rp-sub{font-size:10.5px;color:#444}
+.rp-sec{font-size:12px;margin:14px 0 6px;color:#000}
+table.rp{border-collapse:collapse;width:100%;font-size:9.5px;color:#000;page-break-inside:auto}
+table.rp th,table.rp td{border:1px solid #999;padding:3px 5px;text-align:left;vertical-align:top;white-space:normal;position:static}
+table.rp th{background:#e6e6e6;font-weight:700;color:#000;font-size:9.5px;letter-spacing:0}
+table.rp td.n{text-align:right;white-space:nowrap}
+table.rp thead{display:table-header-group}
+table.rp tr{page-break-inside:avoid}
 @media print{
   body{background:#fff}
   body > *:not(#print-area){display:none!important}
@@ -486,20 +497,47 @@ function payrollRange(emp, from, to, D, c, cycle = 'monthly'){
 
   if (monthly){
     // เงินเดือนเต็มรอบ: รายเดือน = เงินเดือน, ทุก 15 วัน = ครึ่งหนึ่ง, รายสัปดาห์ = ค่าแรงรายวัน × จำนวนวัน
-    const full = cycle === 'half' ? rate / 2 : cycle === 'weekly' ? dailyRate * periodDays : rate;
-    P.base = P.employedDays >= periodDays ? full : dailyRate * P.employedDays;
-    P.deductDays = P.absent + P.unpaidLeave;
-    P.deduct = P.deductDays * dailyRate;
+    P.fullBase = cycle === 'half' ? rate / 2 : cycle === 'weekly' ? dailyRate * periodDays : rate;
+  }
+  return finalizePay(P, c);
+}
+
+/* คิดเงินจากจำนวนวัน/ชั่วโมง (ใช้ทั้งค่าที่ระบบคำนวณ และค่าที่ผู้จัดการปรับในสลิป) */
+function finalizePay(P, c){
+  if (P.monthly){
+    P.base = P.employedDays >= P.periodDays ? P.fullBase : P.dailyRate * P.employedDays;
+    P.deductDays = P.deductDaysOv ?? (P.absent + P.unpaidLeave);
+    P.deduct = P.deductDays * P.dailyRate;
   } else {
-    P.base = (P.present + P.paidLeave + P.paidHolidays) * dailyRate;
+    P.paidDays = P.paidDaysOv ?? (P.present + P.paidLeave + P.paidHolidays);
+    P.base = P.paidDays * P.dailyRate;
     P.deductDays = 0; P.deduct = 0;
   }
-  P.otPay = P.otMin/60 * hourly * c.otRate;
-  P.holPay = P.holRegMin/60 * hourly * (monthly ? c.holM : c.holD);
-  P.holOtPay = P.holOtMin/60 * hourly * c.holOt;
-  P.lateDeduct = c.deductLate ? P.lateMin/60 * hourly : 0;
-  P.gross = P.base - P.deduct + P.otPay + P.holPay + P.holOtPay + P.bonus - P.lateDeduct;
+  P.otPay = P.otMin/60 * P.hourly * c.otRate;
+  P.holPay = P.holRegMin/60 * P.hourly * (P.monthly ? c.holM : c.holD);
+  P.holOtPay = P.holOtMin/60 * P.hourly * c.holOt;
+  P.lateDeduct = c.deductLate ? P.lateMin/60 * P.hourly : 0;
+  P.otLump = P.otLump || 0; P.otSpecialPay = P.otSpecialPay || 0;
+  P.gross = P.base - P.deduct + P.otPay + P.holPay + P.holOtPay + P.bonus - P.lateDeduct + P.otLump + P.otSpecialPay;
   return P;
+}
+
+/* ค่าที่ผู้จัดการปรับในสลิป (adj.work) ช่องว่าง = ใช้ค่าที่ระบบคำนวณ */
+const WORK_FIELDS = ['paidDays','deductDays','otHours','holHours','holOtHours','lateMin'];
+function adjustedPay(P, adj){
+  const w = (adj && adj.work) || {}, has = k => w[k] !== undefined && w[k] !== null && String(w[k]).trim() !== '';
+  const Q = { ...P, calc:P };
+  if (has('paidDays') && !P.monthly) Q.paidDaysOv = num(w.paidDays);
+  if (has('deductDays') && P.monthly) Q.deductDaysOv = num(w.deductDays);
+  if (has('otHours')) Q.otMin = num(w.otHours) * 60;
+  if (has('holHours')) Q.holRegMin = num(w.holHours) * 60;
+  if (has('holOtHours')) Q.holOtMin = num(w.holOtHours) * 60;
+  if (has('lateMin')) Q.lateMin = num(w.lateMin);
+  Q.otLump = num(w.otLump); Q.otLumpLabel = String(w.otLumpLabel || '').trim() || 'OT เหมา';
+  Q.otSpecialHours = num(w.otSpecialHours); Q.otSpecialRate = num(w.otSpecialRate, cfg().otRate);
+  Q.otSpecialPay = Q.otSpecialHours * Q.hourly * Q.otSpecialRate;
+  Q.adjusted = WORK_FIELDS.filter(has).concat(Q.otLump ? ['otLump'] : [], Q.otSpecialPay ? ['otSpecial'] : []);
+  return finalizePay(Q, cfg());
 }
 
 /* =================================================================
@@ -769,7 +807,7 @@ function renderMe(){
   const year = todayStr().slice(0,4);
   const L = ledger(emp, year, D, c);
   const today = todayStr();
-  const rows = [];
+  const rows = [], meRows = [['วันที่','วัน','เข้า','ออก','ชั่วโมงทำงาน','OT (ชม.)','สถานะ']];
   for (let ds = M.month + '-01'; ds <= monthEnd(M.month) && ds <= today; ds = addDays(ds,1)){
     if (emp.startDate && ds < emp.startDate) continue;
     const recs = (D.att[emp.id] && D.att[emp.id][ds]) || [];
@@ -779,6 +817,8 @@ function renderMe(){
            : lv ? `<span class="chip brand">${esc(lv.name)}</span>` : d.workDay ? '<span class="chip warn">ไม่มีเวลาเข้า</span>' : '';
     if (d.missingOut) st += ' <span class="chip warn">ไม่ได้ลงเวลาออก</span>';
     rows.push(`<tr><td>${DOW[dowOf(ds)]} ${thDate(ds,{day:'numeric',month:'short'})}</td><td class="num">${hhmm(d.firstIn)}</td><td class="num">${hhmm(d.lastOut)}</td><td class="r num">${d.workedMin ? hrs(d.workedMin) : '–'}</td><td class="r num">${d.otMin ? hrs(d.otMin) : '–'}</td><td>${st}</td></tr>`);
+    meRows.push([ds, DOW_FULL[dowOf(ds)], d.firstIn != null ? hhmm(d.firstIn) : '', d.lastOut != null ? hhmm(d.lastOut) : '',
+      d.workedMin ? (d.workedMin/60).toFixed(2) : '', d.otMin ? (d.otMin/60).toFixed(2) : '', txt(st)]);
   }
   const balances = S.leaveTypes.map(t => {
     const q = quotaFor(emp, t, today), u = L.used[t.code] || 0;
@@ -793,13 +833,19 @@ function renderMe(){
     <div class="card"><div class="row" style="align-items:center;justify-content:space-between"><div><div class="muted small">${esc(emp.code)} · ${esc(emp.position)}</div><h2>${esc(emp.firstName)} ${esc(emp.lastName)}</h2></div>
       <button class="btn ghost small" id="me-out" style="flex:0 0 auto">ออก</button></div>
       <div class="small muted">เริ่มงาน ${thDate(emp.startDate)} · อายุงาน ${ymText(sv)}</div></div>
-    <div class="card"><div class="row"><h3 style="flex:1 1 auto">เวลาทำงาน</h3><div style="flex:0 0 160px"><input type="month" id="me-month" value="${M.month}" aria-label="เลือกเดือน"></div></div>
+    <div class="card"><div class="row" style="align-items:center"><h3 style="flex:1 1 auto">เวลาทำงาน</h3><div style="flex:0 0 160px"><input type="month" id="me-month" value="${M.month}" aria-label="เลือกเดือน"></div>
+      <div style="flex:0 0 auto;display:flex;gap:6px">${reportBtns('rp-me')}</div></div>
       <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="r">ชม.</th><th class="r">OT</th><th>สถานะ</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="6" class="muted">ยังไม่มีข้อมูลในเดือนนี้</td></tr>'}</tbody></table></div></div>
     <div class="card"><h3>วันลาปี ${Number(year)+543}</h3>
       <div class="tbl-wrap"><table><thead><tr><th>ประเภท</th><th class="r">ใช้ไป</th><th class="r">คงเหลือ</th></tr></thead><tbody>${balances}</tbody></table></div></div>
     <div class="card"><h3>ยื่นใบลา</h3>${leaveFormHtml('me')}<button class="btn" id="me-leave-send">ส่งใบลา</button></div>
     <div class="card"><h3>ใบลาของฉัน</h3><div class="tbl-wrap"><table><thead><tr><th>ประเภท</th><th>วันที่</th><th>สถานะ</th><th></th></tr></thead><tbody>${myLeaves || '<tr><td colspan="4" class="muted">ยังไม่มีใบลา</td></tr>'}</tbody></table></div></div>`;
   $('#me-month').onchange = e => { if (e.target.value){ M.month = e.target.value; renderMe(); } };
+  wireReport('rp-me', () => ({ title:`เวลาทำงานของ ${emp.firstName} ${emp.lastName}`, file:`เวลาทำงาน_${emp.code}_${M.month}`,
+    sub:`${emp.code} · เดือน ${thDate(M.month + '-01',{month:'long',year:'numeric'})}`,
+    sections:[{ name:'เวลาทำงาน', rows: meRows },
+      { name:'วันลาปี ' + (Number(year)+543), rows:[['ประเภทการลา','ใช้ไป (วัน)','คงเหลือ (วัน)'], ...S.leaveTypes.map(t => { const q = quotaFor(emp, t, today), u = L.used[t.code] || 0;
+        return [t.name, u, q === null ? 'ไม่จำกัด' : Math.max(0, q - u)]; })] }] }));
   $('#me-out').onclick = () => { S.me = null; $('#me-pin').value = ''; $('#me-body').hidden = true; $('#me-login').hidden = false; };
   wireLeaveForm('me');
   $('#me-leave-send').onclick = () => busy($('#me-leave-send'), async () => {
@@ -880,6 +926,7 @@ function admToday(body){
   const D = S.A.D, c = cfg(), t = todayStr(), nowMin = toMin(bkk().time);
   const counts = { in:0, out:0, late:0, absent:0, leave:0 };
   const pending = S.A.raw.leaves.filter(l => l.status === 'pending').length;
+  const rep = [['รหัส','ชื่อ-นามสกุล','ตำแหน่ง','สถานะ','เวลาเข้า','เวลาออก','สาขา','สาย (นาที)']];
   const cards = activeEmps().map(e => {
     const recs = (D.att[e.id] && D.att[e.id][t]) || [];
     const d = dayCalc(recs, t, c, D.hol), lv = ledger(e, t.slice(0,4), D, c).byDate[t];
@@ -898,11 +945,16 @@ function admToday(body){
     else if (!d.workDay){ chip = `<span class="chip">${d.holName ? esc(d.holName) : 'วันหยุด'}</span>`; }
     else if (nowMin > c.start + c.grace){ chip = '<span class="chip bad">ยังไม่มา</span>'; counts.absent++; }
     else { chip = '<span class="chip">ยังไม่ถึงเวลา</span>'; }
-    return `<div class="person"><div class="name">${esc(fullName(e))}${e.nickname ? ' <span class="muted">(' + esc(e.nickname) + ')</span>' : ''}</div><div class="small muted">${esc(e.position)}</div><div>${chip}</div><div class="small">${sub}</div></div>`;
+    const fr = recs.find(r => r.type === 'in'), lastRec = recs[recs.length - 1];
+    rep.push([e.code, fullName(e), e.position || '', txt(chip), d.firstIn != null ? hhmm(d.firstIn) : '',
+      lastRec && lastRec.type === 'out' && d.lastOut != null ? hhmm(d.lastOut) : '', (fr && fr.locationName) || '', d.lateMin || '']);
+    return `<div class="person"><div class="row" style="align-items:center"><div class="name" style="flex:1 1 auto">${esc(fullName(e))}${e.nickname ? ' <span class="muted">(' + esc(e.nickname) + ')</span>' : ''}</div>
+      <button class="btn ghost small" style="flex:0 0 auto" data-fix="${esc(e.id)}|${t}">แก้ไขเวลา</button></div><div class="small muted">${esc(e.position)}</div><div>${chip}</div><div class="small">${sub}</div></div>`;
   }).join('');
   body.innerHTML = `
     <div class="row" style="align-items:baseline"><h2 style="flex:1 1 auto">${thDate(t,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h2>
-      ${S.A.D.hol[t] ? `<span class="chip kraft" style="flex:0 0 auto">${esc(S.A.D.hol[t])}</span>` : ''}</div>
+      ${S.A.D.hol[t] ? `<span class="chip kraft" style="flex:0 0 auto">${esc(S.A.D.hol[t])}</span>` : ''}
+      <div style="flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="today-fix">+ บันทึกเวลาแทนพนักงาน</button>${reportBtns('rp-today')}</div></div>
     <div class="stats">
       <div class="stat"><b>${counts.in}</b><span>กำลังทำงาน</span></div>
       <div class="stat"><b>${counts.out}</b><span>ออกงานแล้ว</span></div>
@@ -913,7 +965,10 @@ function admToday(body){
     </div>
     ${!S.locations.length ? '<div class="notice warn">ยังไม่ได้ตั้งจุดลงเวลา/สาขา (พิกัด Google Maps) ไปที่ “บริษัท &amp; ตั้งค่า”</div>' : ''}
     <div class="board">${cards || '<p class="muted">ยังไม่มีพนักงาน</p>'}</div>`;
-  wirePhotos(body);
+  wirePhotos(body); wireFix(body);
+  $('#today-fix').onclick = () => openDayEdit({ date:t });
+  wireReport('rp-today', () => ({ title:'สถานะพนักงานวันนี้', sub: thDate(t,{weekday:'long',day:'numeric',month:'long',year:'numeric'}) + (D.hol[t] ? ' · ' + D.hol[t] : ''),
+    file:`สถานะวันนี้_${t}`, sections:[{ name:'วันนี้', rows: rep }] }));
 }
 function wirePhotos(root){
   $$('[data-photo]', root).forEach(b => b.onclick = async () => {
@@ -948,7 +1003,7 @@ function admAtt(body){
       if (recs.some(r => r.inRange === 'false')) st += ' <span class="chip warn">นอกพื้นที่</span>';
       if (recs.some(r => r.source !== 'app')) st += ' <span class="chip">แก้ไข</span>';
       tot.worked += d.workedMin; tot.late += d.lateMin; tot.ot += d.otMin;
-      rows.push(`<tr class="click" data-day="${esc(e.id)}|${ds}"><td>${esc(e.code)}</td><td>${esc(fullName(e))}</td><td>${DOW[dowOf(ds)]} ${thDate(ds)}</td><td class="num">${hhmm(d.firstIn)}</td><td class="num">${hhmm(d.lastOut)}</td><td class="r num">${d.workedMin ? hrs(d.workedMin) : '–'}</td><td class="r num">${d.lateMin || '–'}</td><td class="r num">${d.otMin ? hrs(d.otMin) : '–'}</td><td>${st}</td></tr>`);
+      rows.push(`<tr class="click" data-day="${esc(e.id)}|${ds}"><td>${esc(e.code)}</td><td>${esc(fullName(e))}</td><td>${DOW[dowOf(ds)]} ${thDate(ds)}</td><td class="num">${hhmm(d.firstIn)}</td><td class="num">${hhmm(d.lastOut)}</td><td class="r num">${d.workedMin ? hrs(d.workedMin) : '–'}</td><td class="r num">${d.lateMin || '–'}</td><td class="r num">${d.otMin ? hrs(d.otMin) : '–'}</td><td>${st}</td><td><button class="btn ghost small" data-fix="${esc(e.id)}|${ds}">แก้ไขเวลา</button></td></tr>`);
       csv.push([e.code, fullName(e), ds, DOW_FULL[dowOf(ds)], d.firstIn != null ? hhmm(d.firstIn) : '', d.lastOut != null ? hhmm(d.lastOut) : '', d.workedMin ? (d.workedMin/60).toFixed(2) : '0', d.lateMin, d.earlyMin, (d.otMin/60).toFixed(2), stText, [...new Set(recs.map(r => r.locationName).filter(Boolean))].join(', '), recs.map(r => r.note).filter(Boolean).join(' | ')]);
     }
   }
@@ -957,21 +1012,24 @@ function admAtt(body){
       <div><label for="att-from">ตั้งแต่</label><input type="date" id="att-from" value="${F.from}"></div>
       <div><label for="att-to">ถึง</label><input type="date" id="att-to" value="${F.to}"></div>
       <div style="flex-basis:240px"><label for="att-emp">พนักงาน</label><select id="att-emp"><option value="">ทุกคน</option>${empOptions(F.emp, true)}</select></div>
-      <button class="btn" id="att-add">+ เพิ่มเวลาที่ตกหล่น</button>
-      <button class="btn ghost" id="att-csv">ดาวน์โหลด CSV</button>
+      <button class="btn" id="att-add">+ บันทึก/แก้ไขเวลาแทนพนักงาน</button>
+      ${reportBtns('rp-att')}
       <button class="btn ghost" id="att-sheet">ส่งออกไป Google Sheets</button>
     </div>
-    <p class="small muted" style="margin:0">แตะแถวเพื่อดูรายการเวลา รูปถ่าย ตำแหน่ง และแก้ไข · ชั่วโมงทำงานหักพักเที่ยงแล้ว</p>
-    <div class="tbl-wrap"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="r">ชม.</th><th class="r">สาย (นาที)</th><th class="r">OT (ชม.)</th><th>สถานะ</th></tr></thead>
-    <tbody>${rows.join('') || '<tr><td colspan="9" class="muted">ไม่มีข้อมูลในช่วงนี้</td></tr>'}</tbody>
-    <tfoot><tr><td colspan="5">รวม</td><td class="r num">${hrs(tot.worked)}</td><td class="r num">${tot.late}</td><td class="r num">${hrs(tot.ot)}</td><td></td></tr></tfoot></table></div>`;
+    <p class="small muted" style="margin:0">กด “แก้ไขเวลา” เมื่อพนักงานลืมสแกนหรือสแกนไม่ได้ · แตะแถวเพื่อดูรายการเวลา รูปถ่าย และตำแหน่ง · ชั่วโมงทำงานหักพักเที่ยงแล้ว</p>
+    <div class="tbl-wrap"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="r">ชม.</th><th class="r">สาย (นาที)</th><th class="r">OT (ชม.)</th><th>สถานะ</th><th></th></tr></thead>
+    <tbody>${rows.join('') || '<tr><td colspan="10" class="muted">ไม่มีข้อมูลในช่วงนี้</td></tr>'}</tbody>
+    <tfoot><tr><td colspan="5">รวม</td><td class="r num">${hrs(tot.worked)}</td><td class="r num">${tot.late}</td><td class="r num">${hrs(tot.ot)}</td><td colspan="2"></td></tr></tfoot></table></div>`;
   $('#att-from').onchange = e => { F.from = e.target.value; renderAdmin(); };
   $('#att-to').onchange = e => { F.to = e.target.value; renderAdmin(); };
   $('#att-emp').onchange = e => { F.emp = e.target.value; renderAdmin(); };
-  $('#att-add').onclick = () => openAttForm({ empId:F.emp, date:today });
-  $('#att-csv').onclick = () => downloadCSV(`เวลาทำงาน_${F.from}_${F.to}.csv`, csv);
+  $('#att-add').onclick = () => openDayEdit({ empId:F.emp || undefined, date:today });
+  wireReport('rp-att', () => ({ title:'รายงานเวลาทำงาน', landscape:true, file:`เวลาทำงาน_${F.from}_${F.to}`,
+    sub:`${thDate(F.from)} – ${thDate(F.to)}${F.emp ? ' · ' + fullName(empById(F.emp)) : ' · พนักงานทุกคน'}`,
+    sections:[{ name:'เวลาทำงาน', rows:[...csv, ['', 'รวม', '', '', '', '', (tot.worked/60).toFixed(2), tot.late, '', (tot.ot/60).toFixed(2), '', '', '']] }] }));
   $('#att-sheet').onclick = () => exportSheet($('#att-sheet'), `เวลา ${F.from} ถึง ${F.to}`, csv);
   $$('[data-day]', body).forEach(tr => tr.onclick = () => { const [id, ds] = tr.dataset.day.split('|'); openDay(id, ds); });
+  wireFix(body);
 }
 function openDay(empId, ds){
   const e = empById(empId), recs = (S.A.D.att[empId] && S.A.D.att[empId][ds]) || [];
@@ -985,8 +1043,9 @@ function openDay(empId, ds){
       ${r.note ? `<div class="small">${esc(r.note)}</div>` : ''}
     </div>`).join('');
   const m = openModal(`${fullName(e)} · ${thDate(ds,{weekday:'short',day:'numeric',month:'short',year:'numeric'})}`,
-    `${list || '<p class="muted">ไม่มีการลงเวลาในวันนี้</p>'}<button class="btn" id="day-add">+ เพิ่มเวลา</button>`);
+    `${list || '<p class="muted">ไม่มีการลงเวลาในวันนี้</p>'}<div class="row"><button class="btn" id="day-fix">แก้ไขเวลาเข้า–ออก</button><button class="btn ghost" id="day-add">+ เพิ่มรายการเวลา</button></div>`);
   wirePhotos(m);
+  $('#day-fix').onclick = () => openDayEdit({ empId, date:ds });
   $('#day-add').onclick = () => openAttForm({ empId, date:ds });
   $$('[data-edit]', m).forEach(b => b.onclick = () => openAttForm(recs.find(r => r.id === b.dataset.edit)));
   $$('[data-del]', m).forEach(b => b.onclick = async () => {
@@ -1015,26 +1074,89 @@ function openAttForm(r){
   });
 }
 
+/* แก้เวลาเข้า–ออกทั้งวัน: ลืมสแกน มือถือเสีย ทำงานนอกสถานที่ ฯลฯ (เลือกได้หลายคนพร้อมกัน) */
+const FIX_REASONS = ['ลืมสแกนเข้า/ออกงาน', 'มือถือเสีย / แบตหมด', 'ไม่มีสัญญาณ GPS หรืออินเทอร์เน็ต', 'ทำงานนอกสถานที่ / ไปพบลูกค้า', 'ระบบขัดข้อง', 'อื่น ๆ'];
+function dayRecs(empId, ds){
+  const recs = (S.A.D.att[empId] && S.A.D.att[empId][ds]) || [];
+  const ins = recs.filter(r => r.type === 'in'), outs = recs.filter(r => r.type === 'out');
+  return { firstIn: ins[0], lastOut: outs[outs.length - 1] };
+}
+function openDayEdit(o = {}){
+  const fixed = !!o.empId, e = fixed ? empById(o.empId) : null;
+  const m = openModal(fixed ? `แก้ไขเวลาเข้า–ออก · ${fullName(e)}` : 'บันทึกเวลาแทนพนักงาน', `
+    ${fixed ? '' : `<div><label>พนักงาน (เลือกได้หลายคน)</label><div class="days" id="de-emps">${activeEmps().map(x => `<label><input type="checkbox" value="${esc(x.id)}"> ${esc(x.code)} · ${esc(fullName(x))}</label>`).join('')}</div>
+      <label class="check small" style="margin-top:6px"><input type="checkbox" id="de-all"> เลือกทั้งหมด</label></div>`}
+    <div class="grid2">
+      <div><label for="de-date">วันที่</label><input type="date" id="de-date" value="${esc(o.date || todayStr())}" max="${todayStr()}"></div>
+      <div><label for="de-in">เวลาเข้างาน</label><input type="time" id="de-in"></div>
+      <div><label for="de-out">เวลาออกงาน</label><input type="time" id="de-out"></div>
+      <div><label for="de-loc">สาขา (ถ้ามี)</label><select id="de-loc"><option value="">— ไม่ระบุ —</option>${S.A.raw.locations.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select></div>
+    </div>
+    <div class="small muted" id="de-cur"></div>
+    <div class="grid2"><div><label for="de-why">สาเหตุ</label><select id="de-why">${FIX_REASONS.map(r => `<option>${esc(r)}</option>`).join('')}</select></div>
+      <div><label for="de-detail">รายละเอียด / ผู้ยืนยัน</label><input id="de-detail" maxlength="200" placeholder="เช่น หัวหน้าแผนกยืนยันว่าเข้างาน 09:30"></div></div>
+    <p class="small muted" style="margin:0">เว้นช่องเวลาที่ไม่ต้องการแก้ไว้ได้ · ระบบเก็บเวลาเดิม สาเหตุ และเวลาที่แก้ไว้ในหมายเหตุและแท็บ AuditLog</p>
+    <button class="btn" id="de-save">บันทึกเวลา</button>`);
+  const fill = () => {
+    if (!fixed) return;
+    const { firstIn, lastOut } = dayRecs(o.empId, $('#de-date').value);
+    $('#de-in').value = firstIn ? firstIn.time.slice(0,5) : ''; $('#de-out').value = lastOut ? lastOut.time.slice(0,5) : '';
+    $('#de-cur').textContent = firstIn || lastOut ? `เวลาที่บันทึกอยู่: เข้า ${firstIn ? firstIn.time.slice(0,5) : '–'} · ออก ${lastOut ? lastOut.time.slice(0,5) : '–'}` : 'วันนี้ยังไม่มีการลงเวลา';
+  };
+  fill(); $('#de-date').onchange = fill;
+  if (!fixed) $('#de-all').onchange = ev => $$('#de-emps input', m).forEach(i => i.checked = ev.target.checked);
+  $('#de-save').onclick = () => busy($('#de-save'), async () => {
+    const ids = fixed ? [o.empId] : $$('#de-emps input:checked', m).map(i => i.value);
+    const date = $('#de-date').value, tin = $('#de-in').value, tout = $('#de-out').value, loc = $('#de-loc').value;
+    const why = $('#de-why').value, detail = $('#de-detail').value.trim();
+    if (!ids.length) throw new Error('กรุณาเลือกพนักงาน');
+    if (!date) throw new Error('กรุณาเลือกวันที่');
+    if (date > todayStr()) throw new Error('บันทึกเวลาล่วงหน้าไม่ได้');
+    if (!tin && !tout) throw new Error('กรุณากรอกเวลาเข้าหรือเวลาออก');
+    if (tin && tout && tout <= tin) throw new Error('เวลาออกต้องหลังเวลาเข้า');
+    if (why === 'อื่น ๆ' && detail.length < 3) throw new Error('กรุณากรอกรายละเอียดสาเหตุ');
+    // ตรวจทุกคนก่อน แล้วค่อยบันทึก (ไม่ให้บันทึกไปครึ่งเดียว)
+    const plan = ids.map(id => {
+      const { firstIn, lastOut } = dayRecs(id, date), inT = tin || (firstIn && firstIn.time.slice(0,5));
+      if (tout && !inT) throw new Error(`${fullName(empById(id))} ยังไม่มีเวลาเข้างานวันนั้น กรุณากรอกเวลาเข้าด้วย`);
+      if (tout && tout <= inT) throw new Error(`${fullName(empById(id))}: เวลาออกต้องหลังเวลาเข้า ${inT}`);
+      return { id, firstIn, lastOut };
+    });
+    const reason = why + (detail ? ': ' + detail : '');
+    let changed = 0;
+    for (const p of plan){
+      if (tin && (!p.firstIn || p.firstIn.time.slice(0,5) !== tin)){ await A('adminSaveAttendance', { id: p.firstIn && p.firstIn.id, empId:p.id, type:'in', date, time:tin, reason, locationId:loc }); changed++; }
+      if (tout && (!p.lastOut || p.lastOut.time.slice(0,5) !== tout)){ await A('adminSaveAttendance', { id: p.lastOut && p.lastOut.id, empId:p.id, type:'out', date, time:tout, reason, locationId:loc }); changed++; }
+    }
+    closeModal(); toast(changed ? `บันทึกเวลาแล้ว ${changed} รายการ` : 'เวลาเหมือนเดิม ไม่มีอะไรต้องบันทึก'); await reloadAdmin();
+  });
+}
+function wireFix(root){
+  $$('[data-fix]', root).forEach(b => b.onclick = ev => { ev.stopPropagation(); const [id, ds] = b.dataset.fix.split('|'); openDayEdit({ empId:id, date:ds }); });
+}
+
 /* ---------- ค่าแรง & OT ---------- */
 function admPay(body){
   const F = S.A.filters.pay ||= { month: todayStr().slice(0,7) };
   const c = cfg(), D = S.A.D;
   const emps = S.A.raw.employees.filter(e => (!e.startDate || e.startDate <= monthEnd(F.month)) && (!e.endDate || e.endDate >= F.month + '-01'));
-  const Ps = emps.map(e => payroll(e, F.month, D, c));
+  // ถ้ามีสลิปรายเดือนที่ผู้จัดการปรับข้อมูลไว้ ใช้ค่าหลังปรับ ให้ตรงกับสลิป
+  const Ps = emps.map(e => { const P = payroll(e, F.month, D, c), saved = findSlip(e.id, { from:F.month + '-01', to:monthEnd(F.month) });
+    return saved ? adjustedPay(P, slipAdj(P, saved)) : P; });
   const total = Ps.reduce((s,p) => s + p.gross, 0);
-  const csv = [['รหัส','ชื่อ-นามสกุล','ประเภทค่าจ้าง','อัตรา','ค่าแรง/วัน','ค่าแรง/ชม.','วันมาทำงาน','ลาได้ค่าจ้าง (วัน)','ลาไม่ได้ค่าจ้าง (วัน)','ขาดงาน (วัน)','วันหยุดนักขัตฤกษ์ที่ได้ค่าจ้าง','สายรวม (นาที)','OT (ชม.)','ทำงานวันหยุด (ชม.)','OT วันหยุด (ชม.)','ค่าแรงพื้นฐาน','หักขาด/ลาไม่รับค่าจ้าง','ค่า OT','ค่าทำงานวันหยุด','ค่า OT วันหยุด','เงินรางวัล','หักมาสาย','รวมก่อนหักภาษี/ประกันสังคม']];
+  const csv = [['รหัส','ชื่อ-นามสกุล','ประเภทค่าจ้าง','อัตรา','ค่าแรง/วัน','ค่าแรง/ชม.','วันมาทำงาน','ลาได้ค่าจ้าง (วัน)','ลาไม่ได้ค่าจ้าง (วัน)','ขาดงาน (วัน)','วันหยุดนักขัตฤกษ์ที่ได้ค่าจ้าง','สายรวม (นาที)','OT (ชม.)','ทำงานวันหยุด (ชม.)','OT วันหยุด (ชม.)','ค่าแรงพื้นฐาน','หักขาด/ลาไม่รับค่าจ้าง','ค่า OT','ค่าทำงานวันหยุด','ค่า OT วันหยุด','OT เหมา','OT พิเศษ','เงินรางวัล','หักมาสาย','รวมก่อนหักภาษี/ประกันสังคม','ปรับโดยผู้จัดการ']];
   const rows = Ps.map((p,i) => {
-    csv.push([p.emp.code, fullName(p.emp), p.monthly ? 'รายเดือน' : 'รายวัน', p.rate, p.dailyRate.toFixed(2), p.hourly.toFixed(2), p.present, p.paidLeave, p.unpaidLeave, p.absent, p.monthly ? '-' : p.paidHolidays, p.lateMin, (p.otMin/60).toFixed(2), (p.holRegMin/60).toFixed(2), (p.holOtMin/60).toFixed(2), p.base.toFixed(2), p.deduct.toFixed(2), p.otPay.toFixed(2), p.holPay.toFixed(2), p.holOtPay.toFixed(2), p.bonus.toFixed(2), p.lateDeduct.toFixed(2), p.gross.toFixed(2)]);
-    return `<tr class="click" data-p="${i}"><td>${esc(p.emp.code)}</td><td>${esc(fullName(p.emp))}${p.emp.status !== 'active' ? ' <span class="chip">พ้นสภาพ</span>' : ''}</td><td>${p.monthly ? 'รายเดือน' : 'รายวัน'}<div class="small muted num">${money(p.rate)}</div></td>
+    csv.push([p.emp.code, fullName(p.emp), p.monthly ? 'รายเดือน' : 'รายวัน', p.rate, p.dailyRate.toFixed(2), p.hourly.toFixed(2), p.present, p.paidLeave, p.unpaidLeave, p.absent, p.monthly ? '-' : p.paidHolidays, p.lateMin, (p.otMin/60).toFixed(2), (p.holRegMin/60).toFixed(2), (p.holOtMin/60).toFixed(2), p.base.toFixed(2), p.deduct.toFixed(2), p.otPay.toFixed(2), p.holPay.toFixed(2), p.holOtPay.toFixed(2), p.otLump.toFixed(2), p.otSpecialPay.toFixed(2), p.bonus.toFixed(2), p.lateDeduct.toFixed(2), p.gross.toFixed(2), p.adjusted && p.adjusted.length ? 'ใช่' : '']);
+    return `<tr class="click" data-p="${i}"><td>${esc(p.emp.code)}</td><td>${esc(fullName(p.emp))}${p.emp.status !== 'active' ? ' <span class="chip">พ้นสภาพ</span>' : ''}${p.adjusted && p.adjusted.length ? ' <span class="chip kraft">ปรับในสลิป</span>' : ''}</td><td>${p.monthly ? 'รายเดือน' : 'รายวัน'}<div class="small muted num">${money(p.rate)}</div></td>
       <td class="r num">${p.present}</td><td class="r num">${p.paidLeave || '–'}</td><td class="r num">${(p.absent + p.unpaidLeave) || '–'}</td><td class="r num">${p.lateMin || '–'}</td>
       <td class="r num">${p.otMin ? hrs(p.otMin) : '–'}</td><td class="r num">${(p.holRegMin + p.holOtMin) ? hrs(p.holRegMin + p.holOtMin) : '–'}</td>
-      <td class="r num">${money(p.otPay + p.holPay + p.holOtPay)}</td><td class="r num"><b>${money(p.gross)}</b>${p.missingOut ? `<div><span class="chip warn">ไม่ลงเวลาออก ${p.missingOut} วัน</span></div>` : ''}</td></tr>`;
+      <td class="r num">${money(p.otPay + p.holPay + p.holOtPay + p.otLump + p.otSpecialPay)}</td><td class="r num"><b>${money(p.gross)}</b>${p.missingOut ? `<div><span class="chip warn">ไม่ลงเวลาออก ${p.missingOut} วัน</span></div>` : ''}</td></tr>`;
   }).join('');
   const upTo = Ps[0] ? Ps[0].upTo : todayStr();
   body.innerHTML = `
     <div class="toolbar">
       <div><label for="pay-month">เดือน</label><input type="month" id="pay-month" value="${F.month}"></div>
-      <button class="btn ghost" id="pay-csv">ดาวน์โหลด CSV</button>
+      ${reportBtns('rp-pay')}
       <button class="btn ghost" id="pay-sheet">ส่งออกไป Google Sheets</button>
     </div>
     <div class="notice small">คำนวณถึง ${thDate(upTo)} · ชั่วโมงทำงานปกติ ${hrs(c.normalMin)} ชม./วัน · ค่าแรงต่อชั่วโมง = ค่าแรงรายวัน ÷ ${hrs(c.normalMin)} · รายเดือนคิดค่าแรงรายวัน = เงินเดือน ÷ ${c.divisor}<br>
@@ -1044,27 +1166,39 @@ function admPay(body){
     <div class="tbl-wrap"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>ค่าจ้าง</th><th class="r">มาทำงาน (วัน)</th><th class="r">ลาได้เงิน</th><th class="r">ขาด/ลาไม่ได้เงิน</th><th class="r">สาย (นาที)</th><th class="r">OT (ชม.)</th><th class="r">วันหยุด (ชม.)</th><th class="r">OT+วันหยุด (บาท)</th><th class="r">รวม (บาท)</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="11" class="muted">ไม่มีพนักงานในเดือนนี้</td></tr>'}</tbody>
     <tfoot><tr><td colspan="10">รวมทั้งหมด</td><td class="r num">${money(total)}</td></tr></tfoot></table></div>
-    <p class="small muted" style="margin:0">ยอดนี้เป็นค่าจ้างก่อนหักภาษีเงินได้และเงินสมทบประกันสังคม แตะชื่อเพื่อดูรายละเอียดรายวัน</p>`;
+    <p class="small muted" style="margin:0">ยอดนี้เป็นค่าจ้างก่อนหักภาษีเงินได้และเงินสมทบประกันสังคม แตะชื่อเพื่อดูรายละเอียดรายวัน · ปรับ OT เหมา / OT พิเศษ / วันทำงานได้ที่ “สลิปเงินเดือน”</p>`;
   $('#pay-month').onchange = e => { if (e.target.value){ F.month = e.target.value; renderAdmin(); } };
-  $('#pay-csv').onclick = () => downloadCSV(`ค่าแรง_${F.month}.csv`, csv);
+  wireReport('rp-pay', () => ({ title:'รายงานค่าแรงและ OT', landscape:true, file:`ค่าแรง_${F.month}`,
+    sub:`เดือน ${thDate(F.month + '-01',{month:'long',year:'numeric'})} · คำนวณถึง ${thDate(upTo)} · ยอดก่อนหักภาษีและประกันสังคม`,
+    sections:[{ name:'ค่าแรง', rows:[...csv, ['', 'รวมทั้งหมด', ...Array(22).fill(''), total.toFixed(2), '']] }] }));
   $('#pay-sheet').onclick = () => exportSheet($('#pay-sheet'), `ค่าแรง ${F.month}`, csv);
   $$('[data-p]', body).forEach(tr => tr.onclick = () => openPayDetail(Ps[+tr.dataset.p]));
 }
 function openPayDetail(p){
   const line = (k, v, cls='') => `<tr><td>${k}</td><td class="r num ${cls}">${v}</td></tr>`;
   const days = p.days.map(x => `<tr><td>${DOW[dowOf(x.ds)]} ${thDate(x.ds,{day:'numeric',month:'short'})}</td><td>${esc(x.status)}</td><td class="num">${hhmm(x.d.firstIn)}–${hhmm(x.d.lastOut)}</td><td class="r num">${x.d.lateMin || ''}</td><td class="r num">${x.d.otMin ? hrs(x.d.otMin) : ''}</td></tr>`).join('');
-  openModal(`${fullName(p.emp)} · ${thDate(p.ym + '-01',{month:'long',year:'numeric'})}`, `
+  const c = cfg(), sum = [];
+  const add = (k, v) => { sum.push([txt(k), Math.round(v * 100) / 100]); return line(k, v < 0 ? '−' + money(-v) : money(v)); };
+  const title = `${fullName(p.emp)} · ${thDate(p.ym + '-01',{month:'long',year:'numeric'})}`;
+  openModal(title, `
+    <div class="row">${reportBtns('rp-pd')}</div>
+    ${p.adjusted && p.adjusted.length ? '<div class="notice warn small">เดือนนี้มีการปรับข้อมูลในสลิปเงินเดือน ตัวเลขด้านล่างเป็นค่าหลังปรับ</div>' : ''}
     <div class="tbl-wrap"><table><tbody>
-      ${line(p.monthly ? 'เงินเดือน' + (p.employedDays < p.daysInMonth ? ` (ทำงาน ${p.employedDays}/${p.daysInMonth} วัน)` : '') : `ค่าแรง ${p.present + p.paidLeave + p.paidHolidays} วัน × ${money(p.dailyRate)}<div class="small muted">มาทำงาน ${p.present} + ลาได้ค่าจ้าง ${p.paidLeave} + วันหยุดนักขัตฤกษ์ ${p.paidHolidays}</div>`, money(p.base))}
-      ${p.monthly ? line(`หักขาดงาน/ลาไม่ได้ค่าจ้าง ${p.deductDays} วัน × ${money(p.dailyRate)}`, '−' + money(p.deduct)) : ''}
-      ${line(`OT ${hrs(p.otMin)} ชม. × ${money(p.hourly)} × ${cfg().otRate}`, money(p.otPay))}
-      ${line(`ทำงานวันหยุด ${hrs(p.holRegMin)} ชม.`, money(p.holPay))}
-      ${line(`OT วันหยุด ${hrs(p.holOtMin)} ชม.`, money(p.holOtPay))}
-      ${p.bonus ? line('เงินรางวัล: ' + p.bonusItems.map(n => esc(n.title)).join(', '), money(p.bonus)) : ''}
-      ${p.lateDeduct ? line(`หักมาสาย ${p.lateMin} นาที`, '−' + money(p.lateDeduct)) : ''}
-    </tbody><tfoot>${line('รวม', money(p.gross))}</tfoot></table></div>
+      ${add(p.monthly ? 'เงินเดือน' + (p.employedDays < p.daysInMonth ? ` (ทำงาน ${p.employedDays}/${p.daysInMonth} วัน)` : '') : `ค่าแรง ${p.paidDays} วัน × ${money(p.dailyRate)}<div class="small muted">มาทำงาน ${p.present} + ลาได้ค่าจ้าง ${p.paidLeave} + วันหยุดนักขัตฤกษ์ ${p.paidHolidays}</div>`, p.base)}
+      ${p.monthly ? add(`หักขาดงาน/ลาไม่ได้ค่าจ้าง ${p.deductDays} วัน × ${money(p.dailyRate)}`, -p.deduct) : ''}
+      ${add(`OT ${hrs(p.otMin)} ชม. × ${money(p.hourly)} × ${c.otRate}`, p.otPay)}
+      ${p.otSpecialPay ? add(`OT พิเศษ ${hrs(p.otSpecialHours * 60)} ชม. × ${p.otSpecialRate}`, p.otSpecialPay) : ''}
+      ${p.otLump ? add(esc(p.otLumpLabel), p.otLump) : ''}
+      ${add(`ทำงานวันหยุด ${hrs(p.holRegMin)} ชม.`, p.holPay)}
+      ${add(`OT วันหยุด ${hrs(p.holOtMin)} ชม.`, p.holOtPay)}
+      ${p.bonus ? add('เงินรางวัล: ' + p.bonusItems.map(n => esc(n.title)).join(', '), p.bonus) : ''}
+      ${p.lateDeduct ? add(`หักมาสาย ${p.lateMin} นาที`, -p.lateDeduct) : ''}
+    </tbody><tfoot>${add('รวม', p.gross)}</tfoot></table></div>
     ${Object.keys(p.leaveByType).length ? `<div class="small">การลาในเดือนนี้: ${Object.entries(p.leaveByType).map(([k,v]) => esc(k) + ' ' + v + ' วัน').join(' · ')}</div>` : ''}
     <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>สถานะ</th><th>เวลา</th><th class="r">สาย</th><th class="r">OT</th></tr></thead><tbody>${days}</tbody></table></div>`);
+  wireReport('rp-pd', () => ({ title:'รายละเอียดค่าแรง ' + title, file:`ค่าแรง_${p.emp.code}_${p.ym}`, sub:`${p.emp.code} · ${p.monthly ? 'รายเดือน' : 'รายวัน'} ${money(p.rate)} บาท`,
+    sections:[{ name:'สรุปค่าแรง', rows:[['รายการ','จำนวนเงิน (บาท)'], ...sum] },
+      { name:'รายวัน', rows:[['วันที่','สถานะ','เข้า','ออก','สาย (นาที)','OT (ชม.)'], ...p.days.map(x => [x.ds, x.status, x.d.firstIn != null ? hhmm(x.d.firstIn) : '', x.d.lastOut != null ? hhmm(x.d.lastOut) : '', x.d.lateMin || '', x.d.otMin ? (x.d.otMin/60).toFixed(2) : ''])] }] }));
 }
 
 /* ---------- สลิปเงินเดือน ---------- */
@@ -1116,33 +1250,39 @@ function ssoSuggest(P){
 }
 const findSlip = (empId, per) => (S.A.raw.payslips || []).find(p => p.empId === empId && p.periodStart === per.from && p.periodEnd === per.to);
 function slipAdj(P, saved){
-  if (saved){ try { const a = JSON.parse(saved.data || '{}'); if (a && typeof a === 'object') return { payDate:todayStr(), ...a }; } catch(e){} }
-  return { sso:ssoSuggest(P), tax:0, otherIncome:0, otherIncomeLabel:'', otherDeduct:0, otherDeductLabel:'', payDate:todayStr(), note:'' };
+  if (saved){ try { const a = JSON.parse(saved.data || '{}'); if (a && typeof a === 'object') return { payDate:todayStr(), ...a, work:{ ...(a.work || {}) } }; } catch(e){} }
+  return { ssoAuto:true, sso:0, tax:0, otherIncome:0, otherIncomeLabel:'', otherDeduct:0, otherDeductLabel:'', payDate:todayStr(), note:'', work:{} };
 }
+// ประกันสังคม: อัตโนมัติ = คิดจากค่าจ้างหลังปรับข้อมูลแล้ว, ไม่อัตโนมัติ = ตัวเลขที่ผู้จัดการกรอก
+const ssoAmount = (Q, adj) => adj.ssoAuto ? ssoSuggest(Q) : num(adj.sso);
 function slipCalc(P, adj){
-  const c = cfg(), earn = [], ded = [];
-  if (P.monthly){
-    const part = P.employedDays < P.periodDays ? ` (ทำงาน ${P.employedDays}/${P.periodDays} วัน)` : '';
-    earn.push([`เงินเดือน${P.cycle === 'half' ? ' (ครึ่งเดือน)' : P.cycle === 'weekly' ? ` (${P.periodDays} วัน)` : ''}${part}`, P.base]);
-    if (P.deduct) ded.push([`ขาดงาน/ลาไม่ได้ค่าจ้าง ${P.deductDays} วัน`, P.deduct]);
+  const c = cfg(), earn = [], ded = [], Q = adjustedPay(P, adj);
+  if (Q.monthly){
+    const part = Q.employedDays < Q.periodDays ? ` (ทำงาน ${Q.employedDays}/${Q.periodDays} วัน)` : '';
+    earn.push([`เงินเดือน${Q.cycle === 'half' ? ' (ครึ่งเดือน)' : Q.cycle === 'weekly' ? ` (${Q.periodDays} วัน)` : ''}${part}`, Q.base]);
+    if (Q.deduct) ded.push([`ขาดงาน/ลาไม่ได้ค่าจ้าง ${Q.deductDays} วัน`, Q.deduct]);
   } else {
-    earn.push([`ค่าแรง ${P.present + P.paidLeave + P.paidHolidays} วัน × ${money(P.dailyRate)}`, P.base]);
+    earn.push([`ค่าแรง ${Q.paidDays} วัน × ${money(Q.dailyRate)}`, Q.base]);
   }
-  if (P.otPay) earn.push([`ค่าล่วงเวลา (OT) ${hrs(P.otMin)} ชม. × ${c.otRate}`, P.otPay]);
-  if (P.holPay) earn.push([`ค่าทำงานวันหยุด ${hrs(P.holRegMin)} ชม.`, P.holPay]);
-  if (P.holOtPay) earn.push([`OT วันหยุด ${hrs(P.holOtMin)} ชม. × ${c.holOt}`, P.holOtPay]);
-  P.bonusItems.forEach(n => earn.push(['เงินรางวัล: ' + n.title, num(n.amount)]));
+  if (Q.otPay) earn.push([`ค่าล่วงเวลา (OT) ${hrs(Q.otMin)} ชม. × ${c.otRate}`, Q.otPay]);
+  if (Q.otSpecialPay) earn.push([`OT พิเศษ ${hrs(Q.otSpecialHours * 60)} ชม. × ${Q.otSpecialRate}`, Q.otSpecialPay]);
+  if (Q.otLump) earn.push([Q.otLumpLabel, Q.otLump]);
+  if (Q.holPay) earn.push([`ค่าทำงานวันหยุด ${hrs(Q.holRegMin)} ชม.`, Q.holPay]);
+  if (Q.holOtPay) earn.push([`OT วันหยุด ${hrs(Q.holOtMin)} ชม. × ${c.holOt}`, Q.holOtPay]);
+  Q.bonusItems.forEach(n => earn.push(['เงินรางวัล: ' + n.title, num(n.amount)]));
   if (num(adj.otherIncome)) earn.push([adj.otherIncomeLabel || 'รายได้อื่น', num(adj.otherIncome)]);
-  if (P.lateDeduct) ded.push([`หักมาสาย ${P.lateMin} นาที`, P.lateDeduct]);
-  if (num(adj.sso)) ded.push([`ประกันสังคม ${num(S.settings.ssoRate, 5)}%`, num(adj.sso)]);
+  if (Q.lateDeduct) ded.push([`หักมาสาย ${Q.lateMin} นาที`, Q.lateDeduct]);
+  const sso = ssoAmount(Q, adj);
+  if (sso) ded.push([`ประกันสังคม ${num(S.settings.ssoRate, 5)}%`, sso]);
   if (num(adj.tax)) ded.push(['ภาษีเงินได้หัก ณ ที่จ่าย', num(adj.tax)]);
   if (num(adj.otherDeduct)) ded.push([adj.otherDeductLabel || 'รายการหักอื่น', num(adj.otherDeduct)]);
   const earnings = earn.reduce((s, x) => s + x[1], 0), deductions = ded.reduce((s, x) => s + x[1], 0);
-  return { earn, ded, earnings, deductions, net: earnings - deductions };
+  return { Q, sso, earn, ded, earnings, deductions, net: earnings - deductions };
 }
 /* สลิปเป็น HTML แบบ inline style ใช้ได้ทั้งหน้าจอ งานพิมพ์ และอีเมล */
 function slipHtml(P, adj, logoSrc){
   const s = S.settings, e = P.emp, t = slipCalc(P, adj);
+  P = t.Q; // สรุปท้ายสลิปใช้ค่าหลังผู้จัดการปรับ
   const td = 'padding:6px 8px;border-bottom:1px solid #e3e3e3;vertical-align:top';
   const list = (rows, empty) => `<table style="width:100%;border-collapse:collapse;font-size:13px">${rows.map(([k, v]) =>
     `<tr><td style="${td}">${esc(k)}</td><td style="${td};text-align:right;white-space:nowrap">${money(v)}</td></tr>`).join('') ||
@@ -1174,7 +1314,7 @@ function slipHtml(P, adj, logoSrc){
   <table style="width:100%;border-collapse:collapse;margin-top:14px;background:#111;color:#fff"><tr>
     <td style="padding:10px 12px;font-size:14px;font-weight:700">เงินได้สุทธิ<div style="font-weight:400;font-size:12px;color:#ddd">(${esc(bahtText(t.net))})</div></td>
     <td style="padding:10px 12px;text-align:right;font-size:22px;font-weight:700;white-space:nowrap">${money(t.net)} บาท</td></tr></table>
-  <div style="font-size:12px;color:#444;margin-top:10px;line-height:1.6">สรุปงวดนี้: มาทำงาน ${P.present} วัน${P.paidLeave ? ` · ลาได้ค่าจ้าง ${P.paidLeave} วัน` : ''}${(P.absent + P.unpaidLeave) ? ` · ขาด/ลาไม่ได้ค่าจ้าง ${P.absent + P.unpaidLeave} วัน` : ''}${P.lateMin ? ` · มาสายรวม ${P.lateMin} นาที` : ''}${P.otMin ? ` · OT ${hrs(P.otMin)} ชม.` : ''}${leaves ? `<br>การลา: ${leaves}` : ''}
+  <div style="font-size:12px;color:#444;margin-top:10px;line-height:1.6">สรุปงวดนี้: มาทำงาน ${P.present} วัน${P.paidLeave ? ` · ลาได้ค่าจ้าง ${P.paidLeave} วัน` : ''}${!P.monthly && P.paidDaysOv != null ? ` · คิดค่าแรง ${P.paidDays} วัน` : ''}${(P.monthly ? P.deductDays : P.absent + P.unpaidLeave) ? ` · ขาด/ลาไม่ได้ค่าจ้าง ${P.monthly ? P.deductDays : P.absent + P.unpaidLeave} วัน` : ''}${P.lateMin ? ` · มาสายรวม ${P.lateMin} นาที` : ''}${P.otMin ? ` · OT ${hrs(P.otMin)} ชม.` : ''}${leaves ? `<br>การลา: ${leaves}` : ''}
     ${adj.note ? `<br>หมายเหตุ: ${esc(adj.note)}` : ''}</div>
   <table style="width:100%;border-collapse:collapse;margin-top:34px;font-size:12px;color:#444"><tr>
     <td style="width:50%;text-align:center">.................................................<br>ผู้จ่ายเงิน</td>
@@ -1207,8 +1347,8 @@ function admSlip(body){
   const totals = items.map(x => slipCalc(x.P, x.adj));
   const sum = totals.reduce((s, t) => s + t.net, 0);
   const rows = items.map((x, i) => { const e = x.P.emp, t = totals[i];
-    const st = x.saved && x.saved.sentAt ? `<span class="chip ok">ส่งอีเมลแล้ว ${thDate(x.saved.sentAt.slice(0,10),{day:'numeric',month:'short'})}</span>`
-      : x.saved ? '<span class="chip">บันทึกแล้ว</span>' : '<span class="chip warn">ยังไม่บันทึก</span>';
+    const st = (x.saved && x.saved.sentAt ? `<span class="chip ok">ส่งอีเมลแล้ว ${thDate(x.saved.sentAt.slice(0,10),{day:'numeric',month:'short'})}</span>`
+      : x.saved ? '<span class="chip">บันทึกแล้ว</span>' : '<span class="chip warn">ยังไม่บันทึก</span>') + (t.Q.adjusted.length ? ' <span class="chip kraft">ปรับข้อมูล</span>' : '');
     return `<tr class="click" data-slip="${i}"><td>${esc(e.code)}</td><td>${esc(fullName(e))}<div class="small muted">${esc(CYCLE[e.payCycle || 'monthly'])}${e.email ? '' : ' · ไม่มีอีเมล'}</div></td>
       <td class="small">${e.bankAccount ? esc(e.bankName) + '<div class="num">' + esc(e.bankAccount) + '</div>' : '<span class="muted">ยังไม่ระบุ</span>'}</td>
       <td class="r num">${money(t.earnings)}</td><td class="r num">${money(t.deductions)}</td><td class="r num"><b>${money(t.net)}</b></td><td>${st}</td></tr>`; }).join('');
@@ -1224,7 +1364,7 @@ function admSlip(body){
     <div class="row" style="align-items:center">
       <h2 style="flex:1 1 auto">งวด ${esc(periodText(per.from, per.to))}</h2>
       <div style="flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn ghost" id="sl-print">พิมพ์ทั้งหมด</button><button class="btn ghost" id="sl-mail">ส่งอีเมลทั้งหมด</button><button class="btn ghost" id="sl-csv">รายการโอนเงิน (CSV)</button></div></div>
+        <button class="btn ghost" id="sl-print">พิมพ์สลิปทั้งหมด</button><button class="btn ghost" id="sl-mail">ส่งอีเมลทั้งหมด</button>${reportBtns('rp-slip')}</div></div>
     <div class="stats"><div class="stat"><b>${items.length}</b><span>พนักงานในงวดนี้</span></div><div class="stat"><b>${money(sum)}</b><span>ยอดโอนสุทธิรวม (บาท)</span></div>
       <div class="stat"><b>${items.filter(x => x.saved && x.saved.sentAt).length}</b><span>ส่งอีเมลแล้ว</span></div></div>
     <div class="tbl-wrap"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>บัญชี</th><th class="r">รายได้</th><th class="r">รายการหัก</th><th class="r">สุทธิ</th><th>สถานะ</th></tr></thead>
@@ -1240,9 +1380,19 @@ function admSlip(body){
   $('#sl-all').onchange = e => { F.all = e.target.checked; renderAdmin(); };
   $$('[data-slip]', body).forEach(tr => tr.onclick = () => openSlip(items[+tr.dataset.slip]));
   $('#sl-print').onclick = () => items.length ? printSlips(items) : toast('ไม่มีสลิปในงวดนี้', true);
-  $('#sl-csv').onclick = () => downloadCSV(`รายการโอนเงิน_${per.from}_${per.to}.csv`, [['รหัส','ชื่อ-นามสกุล','ธนาคาร','เลขบัญชี','ชื่อบัญชี','อีเมล','รายได้','รายการหัก','ยอดโอนสุทธิ'],
-    ...items.map((x, i) => [x.P.emp.code, fullName(x.P.emp), x.P.emp.bankName, x.P.emp.bankAccount, x.P.emp.bankAccountName || fullName(x.P.emp), x.P.emp.email,
-      totals[i].earnings.toFixed(2), totals[i].deductions.toFixed(2), totals[i].net.toFixed(2)])]);
+  wireReport('rp-slip', () => {
+    const r2 = v => v.toFixed(2);
+    const head = ['รหัส','ชื่อ-นามสกุล','ธนาคาร','เลขบัญชี','ชื่อบัญชี','อีเมล','ค่าแรง/เงินเดือน','OT รวม','OT เหมา','OT พิเศษ','รายได้อื่น/รางวัล','รวมรายได้','ประกันสังคม','ภาษี','หักอื่น','รวมรายการหัก','ยอดโอนสุทธิ','ปรับข้อมูล','สถานะ'];
+    const body = items.map((x, i) => { const t = totals[i], Q = t.Q;
+      const other = t.earnings - Q.base - Q.otPay - Q.holPay - Q.holOtPay - Q.otLump - Q.otSpecialPay;
+      return [x.P.emp.code, fullName(x.P.emp), x.P.emp.bankName || '', x.P.emp.bankAccount || '', x.P.emp.bankAccountName || fullName(x.P.emp), x.P.emp.email || '',
+        r2(Q.base), r2(Q.otPay + Q.holPay + Q.holOtPay), r2(Q.otLump), r2(Q.otSpecialPay), r2(other), r2(t.earnings),
+        r2(t.sso), r2(num(x.adj.tax)), r2(t.deductions - t.sso - num(x.adj.tax)), r2(t.deductions), r2(t.net),
+        Q.adjusted.length ? 'ใช่' : '', x.saved && x.saved.sentAt ? 'ส่งอีเมลแล้ว' : x.saved ? 'บันทึกแล้ว' : 'ยังไม่บันทึก']; });
+    return { title:`สรุปเงินเดือน / รายการโอนเงิน (${CYCLE[F.cycle]})`, landscape:true, file:`เงินเดือน_${per.from}_${per.to}`,
+      sub:`งวด ${periodText(per.from, per.to)} · ${items.length} คน · ยอดโอนรวม ${money(sum)} บาท`,
+      sections:[{ name:'สรุปเงินเดือน', rows:[head, ...body, ['', 'รวม', ...Array(14).fill(''), sum.toFixed(2), '', '']] }] };
+  });
   $('#sl-mail').onclick = async () => {
     const ok = items.filter(x => x.P.emp.email), skip = items.length - ok.length;
     if (!ok.length) return toast('ยังไม่มีพนักงานที่มีอีเมลในงวดนี้', true);
@@ -1258,11 +1408,34 @@ function admSlip(body){
   };
 }
 function openSlip(x){
-  const a = x.adj, e = x.P.emp;
+  const a = x.adj, e = x.P.emp, P = x.P, c = cfg(), w = a.work ||= {};
+  const r2 = v => Math.round(v * 100) / 100;
+  const wf = (k, label, calc) => `<div><label for="sw-${k}">${label}</label><input type="number" id="sw-${k}" data-w="${k}" min="0" step="any" value="${esc(w[k] ?? '')}" placeholder="${esc(calc)}"></div>`;
   const m = openModal(`สลิป ${fullName(e)}`, `
+    <div class="card" style="background:var(--surface-2)">
+      <h3>ปรับข้อมูลการทำงานงวดนี้</h3>
+      <p class="small muted" style="margin:0">เว้นว่าง = ใช้ค่าที่ระบบคำนวณจากเวลาเข้า–ออก (ตัวเลขสีจางในช่อง) · แก้เวลาเข้า–ออกรายวันได้ที่ “รายงานเวลา”</p>
+      <div class="grid2">
+        ${P.monthly ? wf('deductDays', 'วันที่หักเงิน (ขาด/ลาไม่ได้ค่าจ้าง)', r2(P.absent + P.unpaidLeave)) : wf('paidDays', 'วันที่คิดค่าแรง', r2(P.present + P.paidLeave + P.paidHolidays))}
+        ${wf('otHours', `ชั่วโมง OT (×${c.otRate})`, r2(P.otMin / 60))}
+        ${wf('holHours', 'ชั่วโมงทำงานวันหยุด', r2(P.holRegMin / 60))}
+        ${wf('holOtHours', `ชั่วโมง OT วันหยุด (×${c.holOt})`, r2(P.holOtMin / 60))}
+        ${wf('lateMin', 'นาทีมาสาย' + (c.deductLate ? '' : ' (ตั้งไว้ไม่หักเงิน)'), P.lateMin)}
+      </div>
+      <h3>OT เหมา / OT พิเศษ</h3>
+      <div class="grid2">
+        <div><label for="sw-otLumpLabel">ชื่อรายการ OT เหมา</label><input id="sw-otLumpLabel" data-w="otLumpLabel" maxlength="80" value="${esc(w.otLumpLabel || '')}" placeholder="OT เหมา"></div>
+        ${wf('otLump', 'OT เหมา (บาท)', '0')}
+        ${wf('otSpecialHours', 'OT พิเศษ (ชั่วโมง)', '0')}
+        ${wf('otSpecialRate', 'OT พิเศษ อัตรา (เท่าของค่าแรง/ชม.)', c.otRate)}
+      </div>
+      <div class="small" id="sw-sum"></div>
+      <button class="btn ghost small" id="sw-clear" style="align-self:flex-start">ล้างค่าที่ปรับ (กลับไปใช้ค่าจากระบบ)</button>
+    </div>
     <div class="grid2">
       <div><label for="sa-payDate">วันที่จ่าย</label><input type="date" id="sa-payDate" value="${esc(a.payDate || todayStr())}"></div>
-      <div><label for="sa-sso">ประกันสังคม (บาท)</label><input type="number" id="sa-sso" min="0" step="0.01" value="${esc(a.sso ?? 0)}"><div class="small muted">ค่าแนะนำ ${money(ssoSuggest(x.P))}${e.sso === 'true' ? '' : ' (ตั้งไว้ไม่หัก)'}</div></div>
+      <div><label for="sa-sso">ประกันสังคม (บาท)</label><input type="number" id="sa-sso" min="0" step="0.01" value="${esc(a.sso ?? 0)}">
+        <label class="check small" style="margin-top:4px"><input type="checkbox" id="sa-ssoAuto" ${a.ssoAuto ? 'checked' : ''}> คำนวณอัตโนมัติ${e.sso === 'true' ? '' : ' (พนักงานคนนี้ตั้งไว้ไม่หัก)'}</label></div>
       <div><label for="sa-tax">ภาษีหัก ณ ที่จ่าย (บาท)</label><input type="number" id="sa-tax" min="0" step="0.01" value="${esc(a.tax ?? 0)}"></div>
       <div><label for="sa-otherIncomeLabel">รายได้อื่น (ชื่อรายการ)</label><input id="sa-otherIncomeLabel" maxlength="80" value="${esc(a.otherIncomeLabel || '')}" placeholder="เช่น ค่าเดินทาง"></div>
       <div><label for="sa-otherIncome">รายได้อื่น (บาท)</label><input type="number" id="sa-otherIncome" min="0" step="0.01" value="${esc(a.otherIncome ?? 0)}"></div>
@@ -1274,10 +1447,26 @@ function openSlip(x){
       <button class="btn ghost" id="sa-mail" ${e.email ? '' : 'disabled title="ยังไม่มีอีเมลในข้อมูลพนักงาน"'}>${e.email ? 'ส่งอีเมลถึง ' + esc(e.email) : 'ไม่มีอีเมล'}</button></div>
     ${x.saved && x.saved.sentAt ? `<div class="small muted">ส่งอีเมลล่าสุด ${esc(x.saved.sentAt.slice(0,16).replace('T',' '))} ถึง ${esc(x.saved.sentTo)}</div>` : ''}
     <div class="slip-preview" id="sa-prev"></div>`);
-  const read = () => { ['payDate','sso','tax','otherIncome','otherIncomeLabel','otherDeduct','otherDeductLabel','note'].forEach(k => {
-      const v = $('#sa-' + k).value.trim(); a[k] = ['sso','tax','otherIncome','otherDeduct'].includes(k) ? Math.max(0, num(v)) : v; }); };
-  const draw = () => { read(); $('#sa-prev').innerHTML = slipHtml(x.P, a, LOGO()); };
+  const read = () => {
+    ['payDate','sso','tax','otherIncome','otherIncomeLabel','otherDeduct','otherDeductLabel','note'].forEach(k => {
+      const v = $('#sa-' + k).value.trim(); a[k] = ['sso','tax','otherIncome','otherDeduct'].includes(k) ? Math.max(0, num(v)) : v; });
+    a.ssoAuto = $('#sa-ssoAuto').checked;
+    $$('[data-w]', m).forEach(i => { const k = i.dataset.w, v = i.value.trim();
+      w[k] = k === 'otLumpLabel' || v === '' ? v : String(Math.max(0, num(v))); });
+  };
+  const draw = () => {
+    read();
+    const t = slipCalc(P, a);
+    $('#sa-sso').disabled = a.ssoAuto;
+    if (a.ssoAuto){ $('#sa-sso').value = t.sso; a.sso = t.sso; }
+    $('#sw-sum').innerHTML = t.Q.adjusted.length
+      ? `<span class="chip warn">ปรับแล้ว</span> ยอดก่อนหัก: คำนวณจากเวลา ${money(P.gross)} → หลังปรับ <b>${money(t.Q.gross)}</b> บาท`
+      : `<span class="muted">ยังไม่ได้ปรับ · ยอดก่อนหัก ${money(P.gross)} บาท</span>`;
+    $('#sa-prev').innerHTML = slipHtml(P, a, LOGO());
+  };
   draw(); $$('input', m).forEach(i => i.addEventListener('input', draw));
+  $('#sa-ssoAuto').addEventListener('change', draw);
+  $('#sw-clear').onclick = () => { $$('[data-w]', m).forEach(i => i.value = ''); draw(); };
   $('#sa-save').onclick = () => busy($('#sa-save'), async () => { read(); await A('adminSavePayslip', slipPayload(x)); toast('บันทึกสลิปแล้ว'); closeModal(); await reloadAdmin(); });
   $('#sa-print').onclick = () => { read(); printSlips([x]); };
   $('#sa-mail').onclick = async () => {
@@ -1300,6 +1489,7 @@ function admLeave(body){
     return `<tr><td>${esc(fullName(e))}<div class="small muted">อายุงาน ${ymText(diffYM(e.startDate, ref))}</div></td>${S.leaveTypes.map(t => { const q = quotaFor(e, t, ref), u = L.used[t.code] || 0;
       return `<td class="r num ${q !== null && u > q ? 'bad' : ''}">${u}${q === null ? '' : ' / ' + q}</td>`; }).join('')}</tr>`; }).join('');
   body.innerHTML = `
+    <div class="row" style="align-items:center"><h2 style="flex:1 1 auto">การลา ปี ${Number(F.year)+543}</h2><div style="flex:0 0 auto;display:flex;gap:6px">${reportBtns('rp-leave')}</div></div>
     <div class="card"><h3>รออนุมัติ (${pend.length})</h3>
       <div class="tbl-wrap"><table><thead><tr><th>พนักงาน</th><th>ประเภท</th><th>วันที่</th><th class="r">วัน</th><th>เหตุผล</th><th>สถานะ</th><th></th></tr></thead><tbody>
       ${pend.map(l => lvRow(l, `<div style="display:flex;gap:6px"><button class="btn small" data-ok="${esc(l.id)}">อนุมัติ</button><button class="btn ghost small" data-no="${esc(l.id)}">ไม่อนุมัติ</button></div>`)).join('') || '<tr><td colspan="7" class="muted">ไม่มีใบลารออนุมัติ</td></tr>'}
@@ -1328,6 +1518,17 @@ function admLeave(body){
     if (!await ask('ลบรายการลานี้?', { yes:'ลบ' })) return;
     await busy(b, () => A('adminDeleteLeave', b.dataset.lvdel)); toast('ลบแล้ว'); await reloadAdmin();
   });
+  const stName = s => s === 'approved' ? 'อนุมัติ' : s === 'rejected' ? 'ไม่อนุมัติ' : 'รออนุมัติ';
+  const lvRows = list => [['พนักงาน','ประเภท','ตั้งแต่','ถึง','ครึ่งวัน','จำนวนวัน','เหตุผล','สถานะ','หมายเหตุผู้จัดการ'],
+    ...list.map(l => [l.empName, typeName(l.leaveType), l.startDate, l.endDate || l.startDate, l.halfDay === 'true' ? 'ใช่' : '', days(l), l.reason || '', stName(l.status), l.decisionNote || ''])];
+  wireReport('rp-leave', () => {
+    const ref = F.year === todayStr().slice(0,4) ? todayStr() : F.year + '-12-31';
+    const balRows = [['รหัส','พนักงาน','อายุงาน', ...S.leaveTypes.map(t => t.name + ' (ใช้/สิทธิ์)')],
+      ...activeEmps().map(e => { const L = ledger(e, F.year, D, c);
+        return [e.code, fullName(e), ymText(diffYM(e.startDate, ref)), ...S.leaveTypes.map(t => { const q = quotaFor(e, t, ref), u = L.used[t.code] || 0; return u + (q === null ? ' / ไม่จำกัด' : ' / ' + q); })]; })];
+    return { title:'รายงานการลา', landscape:true, file:`การลา_${F.year}`, sub:`ปี ${Number(F.year)+543}`,
+      sections:[{ name:'สิทธิ์ลาและที่ใช้ไป', rows: balRows }, { name:'รออนุมัติ', rows: lvRows(pend) }, { name:'ประวัติการลา', rows: lvRows(yearLeaves) }] };
+  });
 }
 
 /* ---------- พนักงาน ---------- */
@@ -1352,9 +1553,22 @@ function admEmp(body){
   }).join('');
   body.innerHTML = `
     <div class="toolbar"><div><label for="emp-show">แสดง</label><select id="emp-show"><option value="active">ทำงานอยู่</option><option value="inactive">พ้นสภาพ</option><option value="all">ทั้งหมด</option></select></div>
-      <button class="btn" id="emp-add">+ เพิ่มพนักงาน</button></div>
+      <button class="btn" id="emp-add">+ เพิ่มพนักงาน</button>${reportBtns('rp-emp')}</div>
     <div class="board">${cards || '<p class="muted">ไม่มีพนักงาน</p>'}</div>`;
   $('#emp-show').value = F.show;
+  wireReport('rp-emp', () => {
+    const locName = e => empLocIds(e).length ? empLocIds(e).map(i => (S.A.raw.locations.find(l => l.id === i) || {}).name || '').join(', ') : 'ทุกสาขา';
+    const cnt = (e, k) => S.A.raw.notes.filter(n => n.empId === e.id && n.category === k).length;
+    const ids = new Set(list.map(e => e.id));
+    return { title:'ทะเบียนพนักงาน', landscape:true, file:`ทะเบียนพนักงาน_${t}`, sub:`${list.length} คน · ${({ active:'ทำงานอยู่', inactive:'พ้นสภาพ', all:'ทั้งหมด' })[F.show]}`,
+      sections:[{ name:'พนักงาน', rows:[['รหัส','ชื่อ','นามสกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','อีเมล','วันเกิด','เริ่มงาน','พ้นสภาพ','สถานะ','ประเภทค่าจ้าง','อัตรา','รอบจ่าย','ประกันสังคม','เลขบัตรประชาชน/พาสปอร์ต','ธนาคาร','เลขบัญชี','ชื่อบัญชี','สาขาที่ลงเวลาได้','ข้อผิดพลาด','รางวัล','ผลงาน'],
+        ...list.map(e => [e.code, e.firstName, e.lastName, e.nickname || '', e.position || '', e.phone || '', e.email || '', e.birthDate || '', e.startDate || '', e.endDate || '',
+          e.status === 'active' ? 'ทำงานอยู่' : 'พ้นสภาพ', e.payType === 'monthly' ? 'รายเดือน' : 'รายวัน', e.payRate || '', CYCLE[e.payCycle || 'monthly'], e.sso === 'true' ? 'หัก' : 'ไม่หัก',
+          e.nationalId || '', e.bankName || '', e.bankAccount || '', e.bankAccountName || '', locName(e), cnt(e, 'mistake'), cnt(e, 'reward'), cnt(e, 'performance')])] },
+        { name:'บันทึกผลงาน-รางวัล-ข้อผิดพลาด', rows:[['วันที่','รหัส','พนักงาน','ประเภท','หัวข้อ','รายละเอียด','เงินรางวัล (บาท)'],
+          ...S.A.raw.notes.filter(n => ids.has(n.empId)).sort((a, b) => b.date.localeCompare(a.date)).map(n => { const e = empById(n.empId);
+            return [n.date, e ? e.code : '', fullName(e), NOTE_CAT[n.category] || n.category, n.title, n.detail || '', n.amount || '']; })] }] };
+  });
   $('#emp-show').onchange = e => { F.show = e.target.value; renderAdmin(); };
   $('#emp-add').onclick = () => openEmp(null);
   $$('[data-emp]', body).forEach(c => { c.onclick = () => openEmp(c.dataset.emp); c.onkeydown = e => { if (e.key === 'Enter') openEmp(c.dataset.emp); }; });
@@ -1594,13 +1808,15 @@ function admHol(body){
   body.innerHTML = `
     <div class="toolbar"><div><label for="hol-year">ปี (ค.ศ.)</label><input type="number" id="hol-year" value="${F.year}"></div>
       <div><label for="hol-date">วันที่</label><input type="date" id="hol-date"></div><div style="flex-basis:260px"><label for="hol-name">ชื่อวันหยุด</label><input id="hol-name"></div>
-      <button class="btn" id="hol-add">+ เพิ่มวันหยุด</button></div>
+      <button class="btn" id="hol-add">+ เพิ่มวันหยุด</button>${reportBtns('rp-hol')}</div>
     <div class="notice small">ปี ${Number(F.year)+543} มีวันหยุดตามประเพณี ${shown.length} วัน (กฎหมายกำหนดไม่น้อยกว่า 13 วัน รวมวันแรงงาน) · วันพระ เช่น มาฆบูชา วิสาขบูชา อาสาฬหบูชา ต้องเพิ่มเองตามปฏิทินของปีนั้น · ถ้าวันหยุดตรงกับวันหยุดประจำสัปดาห์ ให้เพิ่มวันหยุดชดเชยในวันทำงานถัดไป</div>
     <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>วัน</th><th>ชื่อวันหยุด</th><th></th></tr></thead><tbody>
       ${shown.map(h => `<tr><td>${thDate(h.date)}</td><td>${DOW_FULL[dowOf(h.date)]}</td><td>${esc(h.name)}</td><td><button class="btn ghost small" data-hdel="${esc(h.date)}|${esc(h.name)}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">ยังไม่มีวันหยุดในปีนี้</td></tr>'}
     </tbody></table></div>`;
   const save = async (next, btn) => { await busy(btn, () => A('adminSaveHolidays', next)); toast('บันทึกวันหยุดแล้ว'); await reloadAdmin(); };
   $('#hol-year').onchange = e => { F.year = String(e.target.value); renderAdmin(); };
+  wireReport('rp-hol', () => ({ title:'วันหยุดตามประเพณี', file:`วันหยุด_${F.year}`, sub:`ปี ${Number(F.year)+543} · ${shown.length} วัน`,
+    sections:[{ name:'วันหยุด', rows:[['วันที่','วัน','ชื่อวันหยุด'], ...shown.map(h => [h.date, DOW_FULL[dowOf(h.date)], h.name])] }] }));
   $('#hol-add').onclick = () => { const date = $('#hol-date').value, name = $('#hol-name').value.trim();
     if (!date || !name) return toast('กรุณากรอกวันที่และชื่อวันหยุด', true);
     save([...list, { date, name }], $('#hol-add')); };
@@ -1608,14 +1824,112 @@ function admHol(body){
 }
 
 /* ---------- ส่งออก ---------- */
-function downloadCSV(name, rows){
-  const csv = '﻿' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }).join(',')).join('\r\n');
+function downloadBlob(name, blob){
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv;charset=utf-8' }));
+  a.href = URL.createObjectURL(blob);
   a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   toast('กำลังดาวน์โหลด ' + name);
 }
+
+/* ---------- รายงาน: ปุ่มพิมพ์ + Excel ใช้ร่วมกันทุกหน้า ----------
+   report = { title, sub, file, landscape, sections:[{ name, rows:[[หัวตาราง...], [ข้อมูล...], ...] }] } */
+const reportBtns = id => `<button class="btn ghost" id="${id}-print">พิมพ์</button><button class="btn ghost" id="${id}-xlsx">Excel</button>`;
+function wireReport(id, build){
+  const p = $('#' + id + '-print'), x = $('#' + id + '-xlsx');
+  if (p) p.onclick = () => printReport(build());
+  if (x) x.onclick = () => { const r = build(); downloadXlsx((r.file || r.title) + '.xlsx', r.sections); };
+}
+const txt = h => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/\s+/g, ' ').trim(); };
+// ตัวเลขจริงเท่านั้นที่เป็นตัวเลขใน Excel: เบอร์โทร/เลขบัญชี/เลขบัตร (ขึ้นต้น 0, มีขีด, ยาวเกิน 12 หลัก) ยังเป็นข้อความ
+const NUM_RE = /^-?(0|[1-9]\d{0,11})(\.\d+)?$/;
+const isNumCell = v => typeof v === 'number' ? isFinite(v) : NUM_RE.test(String(v ?? '').trim());
+const fmtCell = v => isNumCell(v) && String(v).includes('.') ? Number(v).toLocaleString('th-TH', { minimumFractionDigits:2, maximumFractionDigits:2 })
+  : isNumCell(v) ? Number(v).toLocaleString('th-TH') : String(v ?? '');
+function printReport(r){
+  const s = S.settings, now = bkk();
+  const sections = r.sections.map(x => {
+    const [head, ...body] = x.rows;
+    return `${r.sections.length > 1 ? `<h3 class="rp-sec">${esc(x.name)}</h3>` : ''}
+      <table class="rp"><thead><tr>${head.map(v => `<th>${esc(v)}</th>`).join('')}</tr></thead>
+      <tbody>${body.map(row => `<tr>${head.map((_, j) => `<td class="${isNumCell(row[j]) ? 'n' : ''}">${esc(fmtCell(row[j]))}</td>`).join('')}</tr>`).join('')
+        || `<tr><td colspan="${head.length}">ไม่มีข้อมูล</td></tr>`}</tbody></table>`; }).join('');
+  $('#print-area').innerHTML = `<style>@page{size:A4 ${r.landscape ? 'landscape' : 'portrait'};margin:10mm}</style>
+    <div class="rp-head"><img src="${LOGO()}" alt=""><div style="flex:1"><div class="rp-co">${esc(s.companyName || 'บริษัท ภวัตรแพ็ค จำกัด')}</div>
+      <div class="rp-title">${esc(r.title)}</div>${r.sub ? `<div class="rp-sub">${esc(r.sub)}</div>` : ''}</div>
+      <div class="rp-sub" style="text-align:right">พิมพ์เมื่อ ${esc(thDate(now.date))} ${esc(now.time.slice(0,5))} น.</div></div>${sections}`;
+  setTimeout(() => window.print(), 300);
+}
+
+/* Excel (.xlsx) สร้างในเบราว์เซอร์ ไม่ต้องใช้ไลบรารีภายนอก */
+const XL_MAIN = 'http:' + '//schemas.openxmlformats.org/spreadsheetml/2006/main';
+const XL_REL = 'http:' + '//schemas.openxmlformats.org/officeDocument/2006/relationships';
+const XL_PKG = 'http:' + '//schemas.openxmlformats.org/package/2006/';
+const xmlEsc = v => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]));
+const xlCol = i => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+function xlSheet(rows){
+  const widths = [];
+  rows.forEach(r => r.forEach((v, j) => { widths[j] = Math.max(widths[j] || 8, Math.min(60, String(v ?? '').length + 2)); }));
+  const cols = widths.length ? '<cols>' + widths.map((w, j) => '<col min="' + (j + 1) + '" max="' + (j + 1) + '" width="' + (w * 1.25).toFixed(1) + '" customWidth="1"/>').join('') + '</cols>' : '';
+  const data = rows.map((r, i) => '<row r="' + (i + 1) + '">' + r.map((v, j) => {
+    if (v === null || v === undefined || v === '') return '';
+    const ref = xlCol(j) + (i + 1), st = i === 0 ? ' s="1"' : '';
+    if (i > 0 && isNumCell(v)) return '<c r="' + ref + '"' + st + '><v>' + Number(v) + '</v></c>';
+    return '<c r="' + ref + '" t="inlineStr"' + st + '><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>';
+  }).join('') + '</row>').join('');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="' + XL_MAIN + '"><sheetViews><sheetView workbookViewId="0">' +
+    '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' + cols + '<sheetData>' + data + '</sheetData></worksheet>';
+}
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files){
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const f of files){
+    const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data), sz = data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true); h.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, crc, true); c.setUint32(20, sz, true); c.setUint32(24, sz, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), name);
+    off += 30 + name.length + sz;
+  }
+  const cdSize = central.reduce((s, a) => s + a.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdSize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function buildXlsx(sections){
+  const used = new Set();
+  const names = sections.map((s, i) => { // ชื่อแท็บ Excel: ไม่เกิน 31 ตัว ห้าม []:*?/\ และห้ามซ้ำ
+    let n = String(s.name || 'Sheet' + (i + 1)).replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31).trim() || 'Sheet' + (i + 1);
+    while (used.has(n)) n = n.slice(0, 28) + ' ' + (i + 1);
+    used.add(n); return n; });
+  const files = [
+    { name:'[Content_Types].xml', text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="' + XL_PKG + 'content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      sections.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>' },
+    { name:'_rels/.rels', text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + XL_PKG + 'relationships">' +
+      '<Relationship Id="rId1" Type="' + XL_REL + '/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name:'xl/workbook.xml', text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="' + XL_MAIN + '" xmlns:r="' + XL_REL + '"><sheets>' +
+      names.map((n, i) => '<sheet name="' + xmlEsc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets></workbook>' },
+    { name:'xl/_rels/workbook.xml.rels', text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + XL_PKG + 'relationships">' +
+      sections.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + XL_REL + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') +
+      '<Relationship Id="rId' + (sections.length + 1) + '" Type="' + XL_REL + '/styles" Target="styles.xml"/></Relationships>' },
+    { name:'xl/styles.xml', text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="' + XL_MAIN + '">' +
+      '<fonts count="2"><font><sz val="11"/><name val="Tahoma"/></font><font><b/><sz val="11"/><name val="Tahoma"/></font></fonts>' +
+      '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6E6E6"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+      '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>' +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' },
+    ...sections.map((s, i) => ({ name:'xl/worksheets/sheet' + (i + 1) + '.xml', text: xlSheet(s.rows) }))
+  ];
+  return zipStore(files);
+}
+const downloadXlsx = (name, sections) => downloadBlob(name.replace(/[\\\/:*?"<>|]/g, '_'), buildXlsx(sections));
 async function exportSheet(btn, title, rows){
   const url = await busy(btn, () => A('adminExportSheet', title, rows));
   openModal('ส่งออกเรียบร้อย', `<p>สร้างแท็บ “${esc(title)}” ใน Google Sheet ของบริษัทแล้ว</p><a class="btn" style="text-decoration:none;text-align:center" href="${esc(url)}" target="_blank" rel="noopener">เปิด Google Sheet</a>`);
