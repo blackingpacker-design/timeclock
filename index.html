@@ -370,7 +370,7 @@ function tickClock(){
    ================================================================= */
 function cfg(s = S.settings){
   const c = {
-    start: toMin(s.workStart||'09:30'), end: toMin(s.workEnd||'17:30'),
+    start: toMin(s.workStart||'09:00'), end: toMin(s.workEnd||'18:00'),
     lunchS: toMin(s.lunchStart||'12:00'), lunchE: toMin(s.lunchEnd||'13:00'),
     grace: num(s.graceMin,15),
     workDays: new Set(String(s.workDays ?? '1,2,3,4,5,6').split(',').filter(x => x !== '').map(Number)),
@@ -384,7 +384,7 @@ function cfg(s = S.settings){
 function parseLeaveTypes(s){ try { const t = JSON.parse(s.leaveTypes || '[]'); return Array.isArray(t) ? t : []; } catch(e){ return []; } }
 
 /* สรุปเวลาของ 1 วัน */
-function dayCalc(recs, ds, c, hol){
+function dayCalc(recs, ds, c, hol, early){
   const ins = recs.filter(r => r.type === 'in').map(r => toMin(r.time)).sort((a,b) => a-b);
   const outs = recs.filter(r => r.type === 'out').map(r => toMin(r.time)).sort((a,b) => a-b);
   const holName = hol[ds] || '';
@@ -398,7 +398,12 @@ function dayCalc(recs, ds, c, hol){
   r.workedMin = (b - a) - ov(a, b, c.lunchS, c.lunchE);
   const s2 = Math.max(a, c.start), e2 = Math.min(b, c.end);
   r.regularMin = e2 > s2 ? (e2 - s2) - ov(s2, e2, c.lunchS, c.lunchE) : 0;
-  if (r.workDay && b < c.end) r.earlyMin = c.end - Math.max(b, c.start);
+  if (r.workDay && b < c.end){
+    r.earlyMin = c.end - Math.max(b, c.start);
+    // วันที่ผู้จัดการ/MD อนุญาตให้กลับก่อน: ออกตั้งแต่เวลาที่อนุญาตขึ้นไป ไม่นับว่าออกก่อน
+    const er = early && early[ds];
+    if (er && b >= toMin(er.time)){ r.earlyOk = er; r.earlyMin = 0; }
+  }
   const otRaw = b > c.end ? b - Math.max(a, c.end) : 0;
   r.otMin = otRaw >= c.otMin ? Math.floor(otRaw / c.otRound) * c.otRound : 0;
   return r;
@@ -407,6 +412,8 @@ function dayCalc(recs, ds, c, hol){
 function buildData(raw){
   const D = { ...raw, hol:{}, att:{}, _lc:{} };
   (raw.holidays||[]).forEach(h => D.hol[h.date] = h.name);
+  D.early = {};
+  (raw.earlyReleases||[]).forEach(h => { if (h.date && h.time) D.early[h.date] = { time: String(h.time).slice(0,5), note: h.note || '' }; });
   (raw.attendance||[]).forEach(a => {
     ((D.att[a.empId] ||= {})[a.date] ||= []).push(a);
   });
@@ -470,7 +477,7 @@ function payrollRange(emp, from, to, D, c, cycle = 'monthly'){
     P.employedDays++;
     if (ds > today) continue;
     const recs = (D.att[emp.id] && D.att[emp.id][ds]) || [];
-    const d = dayCalc(recs, ds, c, D.hol);
+    const d = dayCalc(recs, ds, c, D.hol, D.early);
     const y = ds.slice(0,4), L = Ls[y] ||= ledger(emp, y, D, c);
     const lv = L.byDate[ds];
     const day = { ds, d, lv, status:'' };
@@ -811,7 +818,7 @@ function renderMe(){
   for (let ds = M.month + '-01'; ds <= monthEnd(M.month) && ds <= today; ds = addDays(ds,1)){
     if (emp.startDate && ds < emp.startDate) continue;
     const recs = (D.att[emp.id] && D.att[emp.id][ds]) || [];
-    const d = dayCalc(recs, ds, c, D.hol), lv = L.byDate[ds];
+    const d = dayCalc(recs, ds, c, D.hol, D.early), lv = L.byDate[ds];
     if (!recs.length && !d.workDay && !lv) continue;
     let st = d.present ? (d.lateMin ? `<span class="chip bad">สาย ${d.lateMin} น.</span>` : '<span class="chip ok">ปกติ</span>')
            : lv ? `<span class="chip brand">${esc(lv.name)}</span>` : d.workDay ? '<span class="chip warn">ไม่มีเวลาเข้า</span>' : '';
@@ -929,7 +936,7 @@ function admToday(body){
   const rep = [['รหัส','ชื่อ-นามสกุล','ตำแหน่ง','สถานะ','เวลาเข้า','เวลาออก','สาขา','สาย (นาที)']];
   const cards = activeEmps().map(e => {
     const recs = (D.att[e.id] && D.att[e.id][t]) || [];
-    const d = dayCalc(recs, t, c, D.hol), lv = ledger(e, t.slice(0,4), D, c).byDate[t];
+    const d = dayCalc(recs, t, c, D.hol, D.early), lv = ledger(e, t.slice(0,4), D, c).byDate[t];
     let chip, sub = '';
     if (recs.length){
       const last = recs[recs.length-1];
@@ -992,13 +999,15 @@ function admAtt(body){
       if (e.endDate && ds > e.endDate) continue;
       const y = ds.slice(0,4); L[y] ||= ledger(e, y, D, c);
       const recs = (D.att[e.id] && D.att[e.id][ds]) || [];
-      const d = dayCalc(recs, ds, c, D.hol), lv = L[y].byDate[ds];
+      const d = dayCalc(recs, ds, c, D.hol, D.early), lv = L[y].byDate[ds];
       if (!recs.length && !d.workDay) continue;
       let st = '', stText = '';
       if (d.present){ st = d.workDay ? '<span class="chip ok">มาทำงาน</span>' : '<span class="chip kraft">ทำงานวันหยุด</span>'; stText = d.workDay ? 'มาทำงาน' : 'ทำงานวันหยุด'; }
       else if (lv){ st = `<span class="chip brand">${esc(lv.name)}</span>`; stText = lv.name; }
       else { st = '<span class="chip bad">ขาดงาน</span>'; stText = 'ขาดงาน'; }
       if (d.lateMin){ st += ` <span class="chip bad">สาย ${d.lateMin}</span>`; }
+      if (d.earlyOk){ st += ` <span class="chip">กลับก่อน (อนุญาต)</span>`; stText += ' / กลับก่อน (อนุญาต' + (d.earlyOk.note ? ': ' + d.earlyOk.note : '') + ')'; }
+      else if (d.earlyMin){ st += ` <span class="chip warn">ออกก่อน ${d.earlyMin}</span>`; stText += ' / ออกก่อน ' + d.earlyMin + ' นาที'; }
       if (d.missingOut){ st += ' <span class="chip warn">ไม่ลงเวลาออก</span>'; stText += ' / ไม่ลงเวลาออก'; }
       if (recs.some(r => r.inRange === 'false')) st += ' <span class="chip warn">นอกพื้นที่</span>';
       if (recs.some(r => r.source !== 'app')) st += ' <span class="chip">แก้ไข</span>';
@@ -1094,7 +1103,7 @@ function openDayEdit(o = {}){
     </div>
     <div class="small muted" id="de-cur"></div>
     <div class="grid2"><div><label for="de-why">สาเหตุ</label><select id="de-why">${FIX_REASONS.map(r => `<option>${esc(r)}</option>`).join('')}</select></div>
-      <div><label for="de-detail">รายละเอียด / ผู้ยืนยัน</label><input id="de-detail" maxlength="200" placeholder="เช่น หัวหน้าแผนกยืนยันว่าเข้างาน 09:30"></div></div>
+      <div><label for="de-detail">รายละเอียด / ผู้ยืนยัน</label><input id="de-detail" maxlength="200" placeholder="เช่น หัวหน้าแผนกยืนยันว่าเข้างาน 09:00"></div></div>
     <p class="small muted" style="margin:0">เว้นช่องเวลาที่ไม่ต้องการแก้ไว้ได้ · ระบบเก็บเวลาเดิม สาเหตุ และเวลาที่แก้ไว้ในหมายเหตุและแท็บ AuditLog</p>
     <button class="btn" id="de-save">บันทึกเวลา</button>`);
   const fill = () => {
@@ -1805,6 +1814,7 @@ function admHol(body){
   const F = S.A.filters.hol ||= { year: todayStr().slice(0,4) };
   const list = S.A.raw.holidays.slice().sort((a,b) => a.date < b.date ? -1 : 1);
   const shown = list.filter(h => h.date.slice(0,4) === F.year);
+  const c0 = cfg(), erList = (S.A.raw.earlyReleases || []).slice().sort((a,b) => a.date < b.date ? 1 : -1);
   body.innerHTML = `
     <div class="toolbar"><div><label for="hol-year">ปี (ค.ศ.)</label><input type="number" id="hol-year" value="${F.year}"></div>
       <div><label for="hol-date">วันที่</label><input type="date" id="hol-date"></div><div style="flex-basis:260px"><label for="hol-name">ชื่อวันหยุด</label><input id="hol-name"></div>
@@ -1812,7 +1822,22 @@ function admHol(body){
     <div class="notice small">ปี ${Number(F.year)+543} มีวันหยุดตามประเพณี ${shown.length} วัน (กฎหมายกำหนดไม่น้อยกว่า 13 วัน รวมวันแรงงาน) · วันพระ เช่น มาฆบูชา วิสาขบูชา อาสาฬหบูชา ต้องเพิ่มเองตามปฏิทินของปีนั้น · ถ้าวันหยุดตรงกับวันหยุดประจำสัปดาห์ ให้เพิ่มวันหยุดชดเชยในวันทำงานถัดไป</div>
     <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>วัน</th><th>ชื่อวันหยุด</th><th></th></tr></thead><tbody>
       ${shown.map(h => `<tr><td>${thDate(h.date)}</td><td>${DOW_FULL[dowOf(h.date)]}</td><td>${esc(h.name)}</td><td><button class="btn ghost small" data-hdel="${esc(h.date)}|${esc(h.name)}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">ยังไม่มีวันหยุดในปีนี้</td></tr>'}
+    </tbody></table></div>
+    <h3 style="margin:22px 0 6px">วันที่อนุญาตให้กลับก่อนเวลา</h3>
+    <div class="notice small">เวลางาน ${esc(S.settings.workStart)}–${esc(S.settings.workEnd)} น. · เมื่อผู้จัดการหรือ MD แจ้งให้กลับก่อนในวันใด ให้บันทึกวันนั้นพร้อมเวลาที่กลับได้ พนักงานที่ออกงานตั้งแต่เวลานั้นขึ้นไปจะไม่ถูกนับว่าออกก่อนเวลา · ค่าแรงคิดตามวันที่มาทำงานตามปกติ ไม่หักเงิน</div>
+    <div class="toolbar"><div><label for="er-date">วันที่</label><input type="date" id="er-date"></div>
+      <div><label for="er-time">กลับได้ตั้งแต่เวลา</label><input type="time" id="er-time" value="15:00"></div>
+      <div style="flex-basis:240px"><label for="er-note">เหตุผล / ผู้สั่ง</label><input id="er-note" maxlength="200" placeholder="เช่น MD แจ้งงานน้อย"></div>
+      <button class="btn" id="er-add">+ เพิ่มวัน</button></div>
+    <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>วัน</th><th>กลับได้ตั้งแต่</th><th>เหตุผล / ผู้สั่ง</th><th></th></tr></thead><tbody>
+      ${erList.map(h => `<tr><td>${thDate(h.date)}</td><td>${DOW_FULL[dowOf(h.date)]}</td><td class="num">${esc(String(h.time).slice(0,5))}</td><td>${esc(h.note || '')}</td><td><button class="btn ghost small" data-erdel="${esc(h.date)}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">ยังไม่มีวันที่อนุญาตให้กลับก่อน</td></tr>'}
     </tbody></table></div>`;
+  const saveER = async (next, btn) => { await busy(btn, () => A('adminSaveEarlyRelease', next)); toast('บันทึกแล้ว'); await reloadAdmin(); };
+  $('#er-add').onclick = () => { const date = $('#er-date').value, time = $('#er-time').value;
+    if (!date || !time) return toast('กรุณากรอกวันที่และเวลา', true);
+    if (toMin(time) <= c0.start || toMin(time) >= c0.end) return toast('เวลาที่กลับได้ต้องอยู่ระหว่างเวลาเข้า–เลิกงาน', true);
+    saveER([...erList.filter(h => h.date !== date), { date, time, note: $('#er-note').value.trim() }], $('#er-add')); };
+  $$('[data-erdel]', body).forEach(b => b.onclick = () => saveER(erList.filter(h => h.date !== b.dataset.erdel), b));
   const save = async (next, btn) => { await busy(btn, () => A('adminSaveHolidays', next)); toast('บันทึกวันหยุดแล้ว'); await reloadAdmin(); };
   $('#hol-year').onchange = e => { F.year = String(e.target.value); renderAdmin(); };
   wireReport('rp-hol', () => ({ title:'วันหยุดตามประเพณี', file:`วันหยุด_${F.year}`, sub:`ปี ${Number(F.year)+543} · ${shown.length} วัน`,
