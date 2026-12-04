@@ -222,6 +222,13 @@ table.rp tr{page-break-inside:avoid}
         <video id="ck-video" autoplay playsinline muted hidden></video>
         <button type="button" id="ck-shoot" class="btn wide" hidden>ถ่ายรูป</button>
       </div>
+      <div class="card" id="ck-ot" hidden>
+        <h3>OT วันนี้ (ถ้ามี)</h3>
+        <div class="row">
+          <div style="flex:0 0 130px"><label for="ck-ot-hours">จำนวน (ชั่วโมง)</label><input type="number" id="ck-ot-hours" min="0" max="16" step="0.5" inputmode="decimal" placeholder="0"></div>
+          <div style="flex-basis:200px"><label for="ck-ot-detail">รายละเอียด OT</label><input id="ck-ot-detail" maxlength="300" placeholder="เช่น แพ็คงานด่วนลูกค้า"></div>
+        </div>
+      </div>
       <div><label for="ck-note">หมายเหตุ (ถ้ามี)</label><input id="ck-note" maxlength="200" placeholder="เช่น ออกไปส่งของลูกค้า"></div>
       <button id="ck-go" class="btn big">เข้างาน</button>
       <button id="ck-cancel" class="btn ghost">ยกเลิก</button>
@@ -406,6 +413,12 @@ function dayCalc(recs, ds, c, hol, early){
   }
   const otRaw = b > c.end ? b - Math.max(a, c.end) : 0;
   r.otMin = otRaw >= c.otMin ? Math.floor(otRaw / c.otRound) * c.otRound : 0;
+  // ถ้าพนักงานแจ้งชั่วโมง OT ตอนออกงาน ใช้ตัวเลขที่แจ้งแทนค่าที่คำนวณจากเวลา
+  const said = recs.filter(x => x.type === 'out' && Number(x.otHours) > 0);
+  if (said.length){
+    r.otMin = said.reduce((s,x) => s + Number(x.otHours), 0) * 60;
+    r.otDeclared = true; r.otDetail = said.map(x => x.otDetail).filter(Boolean).join(', ');
+  }
   return r;
 }
 
@@ -481,6 +494,7 @@ function payrollRange(emp, from, to, D, c, cycle = 'monthly'){
     const y = ds.slice(0,4), L = Ls[y] ||= ledger(emp, y, D, c);
     const lv = L.byDate[ds];
     const day = { ds, d, lv, status:'' };
+    if (d.otDeclared && !(lv && lv.calendar)) (P.otNotes ||= []).push({ ds, hours: d.otMin / 60, detail: d.otDetail });
     if (lv){
       P.leaveByType[lv.name] = (P.leaveByType[lv.name] || 0) + lv.unit;
       P.paidLeave += lv.paidUnit; P.unpaidLeave += lv.unit - lv.paidUnit;
@@ -698,7 +712,9 @@ function renderCkStep(){
   const isIn = st.next === 'in';
   $('#ck-go').textContent = isIn ? 'เข้างาน' : 'ออกงาน';
   $('#ck-go').classList.toggle('out', !isIn);
-  $('#ck-photo-card').querySelector('h3').textContent = isIn ? 'ถ่ายรูปหน้าตัวเอง (จำเป็น)' : 'ถ่ายรูป (ไม่บังคับ)';
+  $('#ck-photo-card').querySelector('h3').textContent = !isIn || S.settings.requirePhoto === 'true' ? 'ถ่ายรูปหน้าตัวเอง (จำเป็น)' : 'ถ่ายรูป (ไม่บังคับ)';
+  $('#ck-ot').hidden = isIn;
+  $('#ck-ot-hours').value = ''; $('#ck-ot-detail').value = '';
 }
 $('#ck-photo').addEventListener('change', async e => {
   const f = e.target.files && e.target.files[0];
@@ -763,12 +779,16 @@ function resetClock(){
 }
 $('#ck-go').onclick = () => busy($('#ck-go'), async () => {
   const st = S.ck, s = S.settings, type = st.next;
-  if (type === 'in' && s.requirePhoto === 'true' && !S.photo) throw new Error('กรุณาถ่ายรูปหน้าตัวเองก่อนกดเข้างาน');
+  if ((type === 'out' || s.requirePhoto === 'true') && !S.photo) throw new Error('กรุณาถ่ายรูปหน้าตัวเองก่อนกด' + (type === 'in' ? 'เข้างาน' : 'ออกงาน'));
+  const otHours = type === 'out' ? $('#ck-ot-hours').value.trim() : '', otDetail = type === 'out' ? $('#ck-ot-detail').value.trim() : '';
+  if (type === 'out' && $('#ck-ot-hours').validity.badInput) throw new Error('จำนวนชั่วโมง OT ไม่ถูกต้อง');
+  if (num(otHours) > 0 && !otDetail) throw new Error('กรุณาเขียนรายละเอียดงาน OT');
+  if (!num(otHours) && otDetail) throw new Error('กรุณาใส่จำนวนชั่วโมง OT');
   if (s.locationMode === 'enforce'){
     if (!S.pos) throw new Error('ยังหาตำแหน่งไม่ได้ กรุณาเปิด GPS แล้วกด “ตรวจอีกครั้ง”');
     if (S.pos.ok === false) throw new Error('คุณอยู่นอกพื้นที่ลงเวลา');
   }
-  const rec = await api('clockAction', { empId:st.empId, pin:st.pin, type, lat:S.pos?.lat, lng:S.pos?.lng, accuracy:S.pos?.acc, photo:S.photo, note:$('#ck-note').value });
+  const rec = await api('clockAction', { empId:st.empId, pin:st.pin, type, lat:S.pos?.lat, lng:S.pos?.lng, accuracy:S.pos?.acc, photo:S.photo, note:$('#ck-note').value, otHours, otDetail });
   showClockResult(rec, st);
   resetClock();
 });
@@ -1153,12 +1173,13 @@ function admPay(body){
   const Ps = emps.map(e => { const P = payroll(e, F.month, D, c), saved = findSlip(e.id, { from:F.month + '-01', to:monthEnd(F.month) });
     return saved ? adjustedPay(P, slipAdj(P, saved)) : P; });
   const total = Ps.reduce((s,p) => s + p.gross, 0);
-  const csv = [['รหัส','ชื่อ-นามสกุล','ประเภทค่าจ้าง','อัตรา','ค่าแรง/วัน','ค่าแรง/ชม.','วันมาทำงาน','ลาได้ค่าจ้าง (วัน)','ลาไม่ได้ค่าจ้าง (วัน)','ขาดงาน (วัน)','วันหยุดนักขัตฤกษ์ที่ได้ค่าจ้าง','สายรวม (นาที)','OT (ชม.)','ทำงานวันหยุด (ชม.)','OT วันหยุด (ชม.)','ค่าแรงพื้นฐาน','หักขาด/ลาไม่รับค่าจ้าง','ค่า OT','ค่าทำงานวันหยุด','ค่า OT วันหยุด','OT เหมา','OT พิเศษ','เงินรางวัล','หักมาสาย','รวมก่อนหักภาษี/ประกันสังคม','ปรับโดยผู้จัดการ']];
+  const csv = [['รหัส','ชื่อ-นามสกุล','ประเภทค่าจ้าง','อัตรา','ค่าแรง/วัน','ค่าแรง/ชม.','วันมาทำงาน','ลาได้ค่าจ้าง (วัน)','ลาไม่ได้ค่าจ้าง (วัน)','ขาดงาน (วัน)','วันหยุดนักขัตฤกษ์ที่ได้ค่าจ้าง','สายรวม (นาที)','OT (ชม.)','ทำงานวันหยุด (ชม.)','OT วันหยุด (ชม.)','ค่าแรงพื้นฐาน','หักขาด/ลาไม่รับค่าจ้าง','ค่า OT','ค่าทำงานวันหยุด','ค่า OT วันหยุด','OT เหมา','OT พิเศษ','เงินรางวัล','หักมาสาย','รวมก่อนหักภาษี/ประกันสังคม','ปรับโดยผู้จัดการ','รายละเอียด OT ที่พนักงานแจ้ง']];
+  const otText = p => (p.otNotes || []).map(n => `${thDate(n.ds,{day:'numeric',month:'short'})} ${n.hours} ชม. ${n.detail}`).join(' | ');
   const rows = Ps.map((p,i) => {
-    csv.push([p.emp.code, fullName(p.emp), p.monthly ? 'รายเดือน' : 'รายวัน', p.rate, p.dailyRate.toFixed(2), p.hourly.toFixed(2), p.present, p.paidLeave, p.unpaidLeave, p.absent, p.monthly ? '-' : p.paidHolidays, p.lateMin, (p.otMin/60).toFixed(2), (p.holRegMin/60).toFixed(2), (p.holOtMin/60).toFixed(2), p.base.toFixed(2), p.deduct.toFixed(2), p.otPay.toFixed(2), p.holPay.toFixed(2), p.holOtPay.toFixed(2), p.otLump.toFixed(2), p.otSpecialPay.toFixed(2), p.bonus.toFixed(2), p.lateDeduct.toFixed(2), p.gross.toFixed(2), p.adjusted && p.adjusted.length ? 'ใช่' : '']);
+    csv.push([p.emp.code, fullName(p.emp), p.monthly ? 'รายเดือน' : 'รายวัน', p.rate, p.dailyRate.toFixed(2), p.hourly.toFixed(2), p.present, p.paidLeave, p.unpaidLeave, p.absent, p.monthly ? '-' : p.paidHolidays, p.lateMin, (p.otMin/60).toFixed(2), (p.holRegMin/60).toFixed(2), (p.holOtMin/60).toFixed(2), p.base.toFixed(2), p.deduct.toFixed(2), p.otPay.toFixed(2), p.holPay.toFixed(2), p.holOtPay.toFixed(2), p.otLump.toFixed(2), p.otSpecialPay.toFixed(2), p.bonus.toFixed(2), p.lateDeduct.toFixed(2), p.gross.toFixed(2), p.adjusted && p.adjusted.length ? 'ใช่' : '', otText(p)]);
     return `<tr class="click" data-p="${i}"><td>${esc(p.emp.code)}</td><td>${esc(fullName(p.emp))}${p.emp.status !== 'active' ? ' <span class="chip">พ้นสภาพ</span>' : ''}${p.adjusted && p.adjusted.length ? ' <span class="chip kraft">ปรับในสลิป</span>' : ''}</td><td>${p.monthly ? 'รายเดือน' : 'รายวัน'}<div class="small muted num">${money(p.rate)}</div></td>
       <td class="r num">${p.present}</td><td class="r num">${p.paidLeave || '–'}</td><td class="r num">${(p.absent + p.unpaidLeave) || '–'}</td><td class="r num">${p.lateMin || '–'}</td>
-      <td class="r num">${p.otMin ? hrs(p.otMin) : '–'}</td><td class="r num">${(p.holRegMin + p.holOtMin) ? hrs(p.holRegMin + p.holOtMin) : '–'}</td>
+      <td class="r num">${p.otMin ? hrs(p.otMin) : '–'}${p.otNotes ? `<div class="small muted">แจ้งเอง ${p.otNotes.length} วัน</div>` : ''}</td><td class="r num">${(p.holRegMin + p.holOtMin) ? hrs(p.holRegMin + p.holOtMin) : '–'}</td>
       <td class="r num">${money(p.otPay + p.holPay + p.holOtPay + p.otLump + p.otSpecialPay)}</td><td class="r num"><b>${money(p.gross)}</b>${p.missingOut ? `<div><span class="chip warn">ไม่ลงเวลาออก ${p.missingOut} วัน</span></div>` : ''}</td></tr>`;
   }).join('');
   const upTo = Ps[0] ? Ps[0].upTo : todayStr();
@@ -1179,13 +1200,14 @@ function admPay(body){
   $('#pay-month').onchange = e => { if (e.target.value){ F.month = e.target.value; renderAdmin(); } };
   wireReport('rp-pay', () => ({ title:'รายงานค่าแรงและ OT', landscape:true, file:`ค่าแรง_${F.month}`,
     sub:`เดือน ${thDate(F.month + '-01',{month:'long',year:'numeric'})} · คำนวณถึง ${thDate(upTo)} · ยอดก่อนหักภาษีและประกันสังคม`,
-    sections:[{ name:'ค่าแรง', rows:[...csv, ['', 'รวมทั้งหมด', ...Array(22).fill(''), total.toFixed(2), '']] }] }));
+    sections:[{ name:'ค่าแรง', rows:[...csv, ['', 'รวมทั้งหมด', ...Array(22).fill(''), total.toFixed(2), '', '']] },
+      { name:'OT ที่พนักงานแจ้ง', rows:[['รหัส','ชื่อ-นามสกุล','วันที่','OT (ชม.)','รายละเอียด'], ...Ps.flatMap(p => (p.otNotes || []).map(n => [p.emp.code, fullName(p.emp), n.ds, n.hours, n.detail]))] }] }));
   $('#pay-sheet').onclick = () => exportSheet($('#pay-sheet'), `ค่าแรง ${F.month}`, csv);
   $$('[data-p]', body).forEach(tr => tr.onclick = () => openPayDetail(Ps[+tr.dataset.p]));
 }
 function openPayDetail(p){
   const line = (k, v, cls='') => `<tr><td>${k}</td><td class="r num ${cls}">${v}</td></tr>`;
-  const days = p.days.map(x => `<tr><td>${DOW[dowOf(x.ds)]} ${thDate(x.ds,{day:'numeric',month:'short'})}</td><td>${esc(x.status)}</td><td class="num">${hhmm(x.d.firstIn)}–${hhmm(x.d.lastOut)}</td><td class="r num">${x.d.lateMin || ''}</td><td class="r num">${x.d.otMin ? hrs(x.d.otMin) : ''}</td></tr>`).join('');
+  const days = p.days.map(x => `<tr><td>${DOW[dowOf(x.ds)]} ${thDate(x.ds,{day:'numeric',month:'short'})}</td><td>${esc(x.status)}</td><td class="num">${hhmm(x.d.firstIn)}–${hhmm(x.d.lastOut)}</td><td class="r num">${x.d.lateMin || ''}</td><td class="r num">${x.d.otMin ? hrs(x.d.otMin) : ''}</td><td class="small">${esc(x.d.otDetail || '')}</td></tr>`).join('');
   const c = cfg(), sum = [];
   const add = (k, v) => { sum.push([txt(k), Math.round(v * 100) / 100]); return line(k, v < 0 ? '−' + money(-v) : money(v)); };
   const title = `${fullName(p.emp)} · ${thDate(p.ym + '-01',{month:'long',year:'numeric'})}`;
@@ -1204,10 +1226,10 @@ function openPayDetail(p){
       ${p.lateDeduct ? add(`หักมาสาย ${p.lateMin} นาที`, -p.lateDeduct) : ''}
     </tbody><tfoot>${add('รวม', p.gross)}</tfoot></table></div>
     ${Object.keys(p.leaveByType).length ? `<div class="small">การลาในเดือนนี้: ${Object.entries(p.leaveByType).map(([k,v]) => esc(k) + ' ' + v + ' วัน').join(' · ')}</div>` : ''}
-    <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>สถานะ</th><th>เวลา</th><th class="r">สาย</th><th class="r">OT</th></tr></thead><tbody>${days}</tbody></table></div>`);
+    <div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>สถานะ</th><th>เวลา</th><th class="r">สาย</th><th class="r">OT</th><th>รายละเอียด OT</th></tr></thead><tbody>${days}</tbody></table></div>`);
   wireReport('rp-pd', () => ({ title:'รายละเอียดค่าแรง ' + title, file:`ค่าแรง_${p.emp.code}_${p.ym}`, sub:`${p.emp.code} · ${p.monthly ? 'รายเดือน' : 'รายวัน'} ${money(p.rate)} บาท`,
     sections:[{ name:'สรุปค่าแรง', rows:[['รายการ','จำนวนเงิน (บาท)'], ...sum] },
-      { name:'รายวัน', rows:[['วันที่','สถานะ','เข้า','ออก','สาย (นาที)','OT (ชม.)'], ...p.days.map(x => [x.ds, x.status, x.d.firstIn != null ? hhmm(x.d.firstIn) : '', x.d.lastOut != null ? hhmm(x.d.lastOut) : '', x.d.lateMin || '', x.d.otMin ? (x.d.otMin/60).toFixed(2) : ''])] }] }));
+      { name:'รายวัน', rows:[['วันที่','สถานะ','เข้า','ออก','สาย (นาที)','OT (ชม.)','รายละเอียด OT'], ...p.days.map(x => [x.ds, x.status, x.d.firstIn != null ? hhmm(x.d.firstIn) : '', x.d.lastOut != null ? hhmm(x.d.lastOut) : '', x.d.lateMin || '', x.d.otMin ? (x.d.otMin/60).toFixed(2) : '', x.d.otDetail || ''])] }] }));
 }
 
 /* ---------- สลิปเงินเดือน ---------- */
@@ -1732,7 +1754,7 @@ function admCompany(body){
       <p class="small muted" style="margin:0">เลือกสาขาให้พนักงานแต่ละคนได้ในหน้า “พนักงาน” · ถ้าไม่เลือก พนักงานคนนั้นลงเวลาได้ทุกสาขา · “พนักงาน” ในตารางนับเฉพาะคนที่ระบุสาขานี้ไว้</p>
       <div class="grid2">
         <div><label for="st-locationMode">การตรวจตำแหน่ง</label><select id="st-locationMode"><option value="enforce">ต้องอยู่ในรัศมีจึงลงเวลาได้</option><option value="record">บันทึกพิกัดอย่างเดียว (ลงเวลาได้ทุกที่)</option></select></div>
-        <div><label for="st-requirePhoto">รูปถ่ายตอนเข้างาน</label><select id="st-requirePhoto"><option value="true">บังคับ</option><option value="false">ไม่บังคับ</option></select></div></div></div>
+        <div><label for="st-requirePhoto">รูปถ่ายตอนเข้างาน (ตอนออกงานบังคับเสมอ)</label><select id="st-requirePhoto"><option value="true">บังคับ</option><option value="false">ไม่บังคับ</option></select></div></div></div>
 
     <div class="card"><h3>เวลาทำงาน</h3><div class="grid2">
       ${f('workStart','เวลาเข้างาน','time')}${f('workEnd','เวลาเลิกงาน','time')}${f('lunchStart','พักเที่ยงเริ่ม','time')}${f('lunchEnd','พักเที่ยงสิ้นสุด','time')}${f('graceMin','ผ่อนผันมาสาย (นาที)','number','min="0"')}</div>
